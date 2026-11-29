@@ -1,6 +1,9 @@
 import { useEffect } from "react";
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import type { Database } from "@/integrations/supabase/types";
+
+export type JobRow = Database["public"]["Tables"]["jobs"]["Row"];
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "@/hooks/use-toast";
 import { generateAndStoreJobQR } from "@/lib/qrCodeService";
