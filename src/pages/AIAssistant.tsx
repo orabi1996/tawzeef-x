@@ -129,7 +129,7 @@ interface OfferData {
   salary: number;
   currency: string;
   token: string;
-  benefits?: string | null;
+  benefits?: string[] | string | null;
   start_date?: string | null;
 }
 
@@ -930,8 +930,10 @@ const VoiceBriefingCard = ({ data }: { data: VoiceBriefingData }) => {
 const InteractiveOfferCard = ({ offer }: { offer: OfferData }) => {
   const [position, setPosition] = useState(offer.position);
   const [salary, setSalary] = useState(offer.salary);
-  const [benefits, setBenefits] = useState(offer.benefits ?? "");
-  const [startDate, setStartDate] = useState(offer.start_date || new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().split("T")[0]);
+  const initialBenefits = Array.isArray(offer.benefits) ? offer.benefits.join("، ") : offer.benefits ?? "";
+  const [benefits, setBenefits] = useState(initialBenefits);
+  const [startDate, setStartDate] = useState(offer.start_date ?? "");
+  const formattedStartDate = startDate ? new Date(startDate + "T00:00:00").toLocaleDateString("ar-SA") : "غير محدد";
   const [saving, setSaving] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
@@ -944,8 +946,8 @@ const InteractiveOfferCard = ({ offer }: { offer: OfferData }) => {
         .update({
           position,
           salary: Number(salary),
-          benefits,
-          start_date: startDate
+          ...(benefits !== initialBenefits ? { benefits: benefits.split(/[،,\n]+/).map(item => item.trim()).filter(Boolean) } : {}),
+          ...(startDate !== (offer.start_date ?? "") ? { start_date: startDate || null } : {})
         })
         .eq("id", offer.id);
         
@@ -1014,7 +1016,7 @@ const InteractiveOfferCard = ({ offer }: { offer: OfferData }) => {
             </tr>
             <tr>
               <td class="details-label">تاريخ مباشرة العمل</td>
-              <td>${new Date(startDate).toLocaleDateString('ar-SA')}</td>
+              <td>${formattedStartDate}</td>
             </tr>
             <tr>
               <td class="details-label">حالة العرض</td>
@@ -1144,7 +1146,7 @@ const InteractiveOfferCard = ({ offer }: { offer: OfferData }) => {
             </div>
             <div className="flex justify-between text-xs pb-0.5">
               <span className="text-muted-foreground">تاريخ البدء:</span>
-              <span className="font-bold text-foreground">{new Date(startDate).toLocaleDateString('ar-SA')}</span>
+              <span className="font-bold text-foreground">{formattedStartDate}</span>
             </div>
           </div>
         )}
@@ -1196,7 +1198,7 @@ const InteractiveOfferCard = ({ offer }: { offer: OfferData }) => {
             <p>يسعدنا جداً تقديم هذا العرض لشغل منصب <span className="font-bold text-primary">{position}</span> في فريق عملنا.</p>
             <p>سيكون راتبك الأساسي <span className="font-bold text-primary">{new Intl.NumberFormat("ar-SA").format(salary)} {offer.currency || "SAR"}</span> شهرياً شامل جميع البدلات.</p>
             <p>البدلات والمميزات المرفقة بالعرض: {benefits}.</p>
-            <p>نتطلع لمباشرة العمل اعتباراً من تاريخ {new Date(startDate).toLocaleDateString('ar-SA')}.</p>
+            <p>نتطلع لمباشرة العمل اعتباراً من تاريخ {formattedStartDate}.</p>
             <p className="pt-2 text-[10px] text-zinc-400">توقيع ممثل منصة التوظيف: _________________________</p>
           </div>
         </motion.div>
