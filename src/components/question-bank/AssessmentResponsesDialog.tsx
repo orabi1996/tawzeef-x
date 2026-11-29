@@ -1,3 +1,4 @@
+import { cn } from "@/lib/utils";
 import { useState } from "react";
 import { useAssessmentResponses } from "@/hooks/useQuestionBank";
 import { useI18n } from "@/contexts/I18nContext";
@@ -13,7 +14,7 @@ import { Separator } from "@/components/ui/separator";
 import { format } from "date-fns";
 import { Brain, Eye, ArrowLeft, Send, ThumbsUp, Lightbulb, CheckCircle, Loader2, Edit2, Save, ShieldAlert, Activity, ClipboardCheck, AlertTriangle } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 interface Props {
   assessmentId: string;
