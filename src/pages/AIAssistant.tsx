@@ -129,6 +129,8 @@ interface OfferData {
   salary: number;
   currency: string;
   token: string;
+  benefits?: string | null;
+  start_date?: string | null;
 }
 
 interface ComparisonCandidate {
@@ -928,7 +930,7 @@ const VoiceBriefingCard = ({ data }: { data: VoiceBriefingData }) => {
 const InteractiveOfferCard = ({ offer }: { offer: OfferData }) => {
   const [position, setPosition] = useState(offer.position);
   const [salary, setSalary] = useState(offer.salary);
-  const [benefits, setBenefits] = useState(offer.benefits || "تأمين طبي عائلي فئة A، بدل سكن 25%، بدل مواصلات 10%، تذاكر سفر سنوية");
+  const [benefits, setBenefits] = useState(offer.benefits ?? "");
   const [startDate, setStartDate] = useState(offer.start_date || new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().split("T")[0]);
   const [saving, setSaving] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
@@ -1320,7 +1322,7 @@ export default function AIAssistant() {
   const navigate = useNavigate();
   const { data: jobs = [] } = useJobs();
   const { data: candidates = [] } = useCandidates();
-  const { data: activeStages = [] } = useActiveStages();
+  const activeStages = useActiveStages();
 
   // Fetch conversations
   const { data: conversations = [], refetch: refetchConversations } = useQuery({
@@ -2350,7 +2352,7 @@ export default function AIAssistant() {
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
               </span>
               <Badge variant="outline" className="text-[10px] font-black rounded-md3-full bg-md-primary-container text-md-on-primary-container border-0 px-2.5 py-0.5">
-                {MODEL_OPTIONS.find(m => m.id === modelChoice)?.name || "Gemini 3.7"} ⚡
+                {MODEL_OPTIONS.find(m => m.value === modelChoice)?.label || "تلقائي"} ⚡
               </Badge>
             </div>
           </div>
