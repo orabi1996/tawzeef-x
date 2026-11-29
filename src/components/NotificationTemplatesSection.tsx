@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/use-toast";
-import { FileText, Save, Info, Sparkles, Eye, Code, ArrowRight } from "lucide-react";
+import { FileText, Save, Info, Sparkles, Eye, Code, ArrowRight, Loader2 } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 
@@ -117,7 +117,7 @@ export default function NotificationTemplatesSection() {
     queryKey: ["notification-templates", companyId],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("notification_templates" as any)
+        .from("notification_templates")
         .select("*")
         .eq("company_id", companyId!);
       if (error) throw error;
@@ -139,7 +139,7 @@ export default function NotificationTemplatesSection() {
     mutationFn: async () => {
       if (!companyId) throw new Error("لم يتم العثور على معرف الشركة الخاص بك.");
       const { error } = await supabase
-        .from("notification_templates" as any)
+        .from("notification_templates")
         .upsert(
           {
             company_id: companyId,
