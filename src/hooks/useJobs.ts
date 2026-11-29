@@ -25,7 +25,7 @@ export interface JobPayload {
   approval_chain?: string;
 }
 
-export interface CandidateRow {
+export interface CandidateRow extends Partial<Pick<Database["public"]["Tables"]["candidates"]["Row"], "ai_score" | "updated_at" | "education" | "rating" | "is_deferred">> {
   id: string;
   name: string;
   email: string;
@@ -192,7 +192,7 @@ export function useAddJob() {
         }
       }
 
-      const payload: JobPayload = {
+      const payload: JobPayload & { user_id: string } = {
         user_id: user!.id,
         company_id: companyId,
         title: job.title,
@@ -430,7 +430,7 @@ export function useCandidates(specificCompanyId?: string | null) {
       }
 
       // Convert missing applications for this tenant
-      const convertedApps = missingApps.map(a => ({
+      const convertedApps: CandidateRow[] = missingApps.map(a => ({
         id: a.id,
         name: a.name,
         email: a.email,
@@ -512,7 +512,7 @@ export function usePaginatedCandidates(page = 0, pageSize = 50) {
         return !existingCandKeys.has(key) && !existingCandIds.has(a.id);
       });
 
-      const convertedApps = missingApps.map(a => ({
+      const convertedApps: CandidateRow[] = missingApps.map(a => ({
         id: a.id,
         name: a.name,
         email: a.email,
