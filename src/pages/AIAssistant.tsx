@@ -56,7 +56,6 @@ import CopilotActionCard from "@/components/ai-assistant/CopilotActionCard";
 import CopilotCommandBar from "@/components/ai-assistant/CopilotCommandBar";
 import type { CopilotActionData, CopilotActionType } from "@/types/copilotActions";
 import {
-  detectCopilotActionFromText,
   executeCopilotAction,
   rollbackCopilotAction,
 } from "@/lib/copilotActionEngine";
@@ -1719,14 +1718,6 @@ export default function AIAssistant() {
     const filesText = fileSummaries.join("\n\n");
     const fileLabels = attachedFiles.map(f => `📎 ${f.file.name}`).join(" ");
 
-    const userPromptRaw = submittedText;
-    const detectedCopilotAction = detectCopilotActionFromText(userPromptRaw, {
-      jobs,
-      candidates,
-      stages: activeStages,
-      currentUserId: user?.id,
-    });
-
     const userContent = submittedText + (resumeFile ? ` 📎 ${resumeFile.name}` : "") + (fileLabels ? ` ${fileLabels}` : "");
     const userMsg: Message = { role: "user", content: userContent || "تحليل الملفات المرفقة" };
     setInput("");
@@ -1801,19 +1792,7 @@ export default function AIAssistant() {
                 if (action.type === "whatsapp_sms_template" && action.dispatcher) { msg.whatsappSms = action.dispatcher; }
                 if (action.type === "voice_briefing_generated" && action.briefing) { msg.voiceBriefing = action.briefing; }
               }
-              if (detectedCopilotAction && !msg.copilotAction) {
-                msg.copilotAction = detectedCopilotAction;
-              }
               updated[lastIdx] = msg;
-            }
-            return updated;
-          });
-        } else if (detectedCopilotAction) {
-          setMessages(prev => {
-            const updated = [...prev];
-            const lastIdx = updated.length - 1;
-            if (lastIdx >= 0 && updated[lastIdx].role === "assistant" && !updated[lastIdx].copilotAction) {
-              updated[lastIdx] = { ...updated[lastIdx], copilotAction: detectedCopilotAction };
             }
             return updated;
           });
@@ -1834,7 +1813,6 @@ export default function AIAssistant() {
         else if (data.type === "interview_guide_generated" && data.guide) { newMsg.interviewGuide = data.guide; }
         else if (data.type === "whatsapp_sms_template" && data.dispatcher) { newMsg.whatsappSms = data.dispatcher; }
         else if (data.type === "voice_briefing_generated" && data.briefing) { newMsg.voiceBriefing = data.briefing; }
-        if (detectedCopilotAction && !newMsg.copilotAction) { newMsg.copilotAction = detectedCopilotAction; }
         setMessages(prev => [...prev, newMsg]);
       }
 
@@ -2087,141 +2065,15 @@ export default function AIAssistant() {
   };
 
   const handleLaunchCopilotCommand = (type: CopilotActionType) => {
-    let action: CopilotActionData | null = null;
-    let introText = "";
-
-    switch (type) {
-      case "create_job": {
-        introText = "لقد جهزت لك مسودة طرح شاغر وظيفي جديد بناءً على المعايير المعتمدة. يمكنك مراجعة الشاغر وتأكيد نشره في النظام فوراً:";
-        action = {
-          id: `action_job_${Date.now()}`,
-          type: "create_job",
-          title: "طرح شاغر: مهندس حلول ذكاء اصطناعي",
-          description: "مراجعة وتأكيد نشر الوظيفة في النظام وتوليد رابط تقديم مباشر مع رمز QR.",
-          status: "pending_review",
-          jobPayload: {
-            title: "مهندس حلول ذكاء اصطناعي",
-            department: "التقنية والابتكار",
-            location: "الرياض",
-            type: "دوام كامل",
-            salary_min: 14000,
-            salary_max: 22000,
-            experience_level: "متوسط إلى خبير (3-6 سنوات)",
-            description: "نبحث عن مهندس ذكاء اصطناعي لقيادة مشاريع التعلم الآلي وأتمتة نماذج اللغة الكبيرة في بيئات الإنتاج.",
-            requirements: ["إتقان Python و PyTorch أو TensorFlow", "خبرة في نشر نماذج LLM و Vector DBs", "مهارات تطوير برمجيات احترافية"],
-          },
-        };
-        break;
-      }
-      case "schedule_interview": {
-        const topCand = candidates[0];
-        const candName = topCand ? topCand.name : "أحمد الشمري";
-        const candRole = topCand ? topCand.role : "مطور واجهات أمامية";
-        const tomorrow = new Date();
-        tomorrow.setDate(tomorrow.getDate() + 1);
-        const dateStr = tomorrow.toISOString().split("T")[0];
-        const roomId = `room-${Math.random().toString(36).substring(2, 10)}`;
-        const meetingUrl = `${window.location.origin}/video-room?room=${roomId}&role=recruiter`;
-
-        introText = `لقد قمت بإعداد أمر حجز مقابلة فيديو ذكية للمرشح "${candName}". يرجى تأكيد الموعد لتوليد الغرفة وحفظها في جدول المقابلات:`;
-        action = {
-          id: `action_interview_${Date.now()}`,
-          type: "schedule_interview",
-          title: `جدولة مقابلة مع: ${candName}`,
-          description: "حجز المقابلة في النظام وتوليد رابط غرفة المقابلة الذكية التفاعلية.",
-          status: "pending_review",
-          interviewPayload: {
-            candidate_id: topCand?.id,
-            candidate_name: candName,
-            position: candRole,
-            date: dateStr,
-            time: "11:00",
-            type: "فيديو أونلاين",
-            meeting_url: meetingUrl,
-            interviewer: "مدير التوظيف",
-          },
-        };
-        break;
-      }
-      case "move_candidate": {
-        const topCand = candidates[0];
-        const candName = topCand ? topCand.name : "سارة القحطاني";
-        const currentStg = topCand?.stage || "فرز أولي";
-        const targetStg = "مقابلة تقنية";
-
-        introText = `لقد جهزت أمر نقل المرشح "${candName}" إلى مرحلة جديدة. يمكنك تحديد المرحلة والنقر على تنفيذ فوري لتحديث خط الأنابيب:`;
-        action = {
-          id: `action_move_${Date.now()}`,
-          type: "move_candidate",
-          title: `نقل مرحلة المرشح: ${candName}`,
-          description: "تغيير حالة ومرحلة المرشح في خط أنابيب التوظيف وقاعدة البيانات مباشرة.",
-          status: "pending_review",
-          movePayload: {
-            candidate_id: topCand?.id || "cand-1",
-            candidate_name: candName,
-            current_stage: currentStg,
-            target_stage: targetStg,
-            previous_stage: currentStg,
-          },
-        };
-        break;
-      }
-      case "filter_candidates": {
-        introText = "إليك تحليل ترشيح ومطابقة المواهب الأعلى توافقاً مع شواغر الشركة الحالية بناءً على الذكاء الاصطناعي:";
-        const matched = candidates.slice(0, 5).map((c, i) => ({
-          id: c.id,
-          name: c.name,
-          role: c.role || "مرشح",
-          stage: c.stage || "تقديم جديد",
-          match_score: Math.max(78, 96 - i * 4),
-          phone: c.phone,
-          email: c.email,
-          skills: c.skills || [],
-        }));
-        action = {
-          id: `action_filter_${Date.now()}`,
-          type: "filter_candidates",
-          title: "ترشيح ومطابقة أفضل المواهب",
-          description: "فرز آلي للمرشحين حسب نسبة التطابق وتسهيل الانتقال المباشر للملفات.",
-          status: "pending_review",
-          filterPayload: {
-            job_title: jobs[0]?.title || "الوظائف المفتوحة",
-            matched_candidates: matched,
-          },
-        };
-        break;
-      }
-      case "whatsapp_dispatch": {
-        const topCand = candidates[0];
-        const candName = topCand ? topCand.name : "محمد الشهري";
-        const phone = topCand?.phone || "966501234567";
-
-        introText = `لقد جهزت قالب التواصل السريع عبر واتساب للمرشح "${candName}". انقر على تأكيد لتشغيل الإرسال الفوري:`;
-        action = {
-          id: `action_wa_${Date.now()}`,
-          type: "whatsapp_dispatch",
-          title: `تواصل واتساب مع: ${candName}`,
-          description: "فتح محادثة WhatsApp مباشرة مع المرشح برسالة ترحيبية مخصصة.",
-          status: "pending_review",
-          whatsappPayload: {
-            candidate_id: topCand?.id,
-            candidate_name: candName,
-            phone,
-            message: `السلام عليكم ${candName}، معكم فريق التوظيف في منصة Tawzeef-X. يسعدنا إبلاغكم باجتياز مرحلة الفرز الأولي، ونرغب في تحديد موعد للمقابلة القادمة.`,
-          },
-        };
-        break;
-      }
-    }
-
-    if (action) {
-      const newMsg: Message = {
-        role: "assistant",
-        content: introText,
-        copilotAction: action,
-      };
-      setMessages(prev => [...prev, newMsg]);
-    }
+    const prompts: Record<CopilotActionType, string> = {
+      create_job: "ساعدني في إعداد مسودة وظيفة جديدة واسألني عن البيانات المطلوبة دون افتراضها.",
+      schedule_interview: "ساعدني في تجهيز مقابلة وحدد البيانات التي تحتاجها قبل الحجز.",
+      move_candidate: "ساعدني في معرفة خطوات نقل مرشح إلى مرحلة أخرى واسألني عن اسمه والمرحلة.",
+      filter_candidates: "ساعدني في البحث عن المرشحين بناءً على المهارات والمتطلبات الفعلية للوظيفة دون نسب تطابق افتراضية.",
+      whatsapp_dispatch: "ساعدني في صياغة مسودة رسالة واتساب، واسألني عن المرشح والغرض من الرسالة.",
+    };
+    setInput(prompts[type]);
+    inputRef.current?.focus();
   };
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -2349,7 +2201,7 @@ export default function AIAssistant() {
           pointer-events: none;
         }
       `}</style>
-      <div className="h-[calc(100dvh-7rem)] min-h-[420px] flex overflow-hidden relative bg-card border border-border rounded-xl" dir="rtl">
+      <div className="h-[calc(100dvh-7rem)] min-h-[420px] flex overflow-hidden relative bg-card border border-border rounded-2xl" dir="rtl">
         {/* Sidebar - Conversations Archive */}
         <ConversationsArchiveSidebar
           conversations={conversationsWithPin}
@@ -2384,44 +2236,33 @@ export default function AIAssistant() {
           </AIChatHeader>
 
           {/* Executive AI Copilot Command Bar & Launcher Dock */}
-          <div className="px-3 sm:px-5 py-2 border-b border-border bg-card flex items-center justify-between text-xs gap-3 overflow-x-auto no-scrollbar">
+          <div className="px-3 sm:px-6 py-1.5 border-b border-border bg-card flex items-center justify-between text-xs gap-3 overflow-x-auto no-scrollbar">
             <CopilotCommandBar onLaunch={handleLaunchCopilotCommand} disabled={isLoading} />
 
-            <div className="flex items-center gap-2 shrink-0 border-r border-border/40 pr-3 mr-1">
-              <span className="flex h-2 w-2 relative">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-              </span>
-              <Badge variant="outline" className="text-[10px] font-black rounded-md3-full bg-md-primary-container text-md-on-primary-container border-0 px-2.5 py-0.5">
-                {MODEL_OPTIONS.find(m => m.value === modelChoice)?.label || "تلقائي"} ⚡
-              </Badge>
-            </div>
+            <span className="shrink-0 text-muted-foreground border-s border-border ps-3 hidden md:inline">اختر مهمة أو اكتب طلبك</span>
           </div>
 
           {/* Messages */}
-          <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 bg-background min-h-0">
+          <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-6 sm:px-8 sm:py-8 space-y-5 bg-background min-h-0">
             {messages.length === 0 ? (
               <motion.div
                 initial={{ opacity: 0, scale: 0.96 }}
                 animate={{ opacity: 1, scale: 1 }}
-                className="flex flex-col items-start justify-center text-start my-auto min-h-full py-8 max-w-2xl mx-auto px-2 sm:px-6"
+                className="flex flex-col items-start justify-center text-start min-h-full py-8 max-w-3xl mx-auto px-1 sm:px-8"
               >
-                <div className="relative mb-3">
-                  <div className="w-14 h-14 rounded-xl bg-primary/10 flex items-center justify-center text-primary border border-primary/15">
-                    <Bot className="w-8 h-8" />
+                <div className="w-full mb-7">
+                  <div className="flex items-center gap-3 mb-5">
+                    <div className="w-12 h-12 rounded-xl bg-primary flex items-center justify-center text-primary-foreground">
+                      <span className="text-2xl font-semibold">X</span>
+                    </div>
+                    <div>
+                      <div className="text-sm font-semibold text-foreground">Agent X</div>
+                      <div className="text-xs text-muted-foreground">المساعد الذكي · توظيف X</div>
+                    </div>
                   </div>
-                  
+                  <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground mb-2">كيف أقدر أساعدك اليوم؟</h2>
+                  <p className="text-sm text-muted-foreground leading-relaxed max-w-lg">اسأل عن بيانات التوظيف، جهّز تقريرًا أو ابدأ مهمة جديدة. اكتب طلبك أو تحدث معي باستخدام الميكروفون.</p>
                 </div>
-                
-                <Badge variant="outline" className="mb-2.5 bg-primary/10 text-primary border-primary/20 px-3 py-0.5 text-[11px] gap-1 font-bold">
-                  <Sparkles className="w-3 h-3 text-primary animate-pulse" />
-                  Agent X · مساحة العمل الذكية
-                </Badge>
-
-                <h2 className="text-xl font-extrabold text-foreground mb-1">كيف أقدر أساعدك اليوم؟</h2>
-                <p className="text-xs text-muted-foreground max-w-md leading-relaxed mb-6 font-medium">
-                  اسأل عن التوظيف، حضّر تقريرًا أو ابدأ مهمة جديدة. يمكنك الكتابة أو استخدام الميكروفون.
-                </p>
 
                 <AISuggestionChips
                   onSelectSuggestion={(prompt) => {
@@ -2450,14 +2291,11 @@ export default function AIAssistant() {
                     )}
 
                     <div className={cn(
-                      "max-w-[88%] sm:max-w-[80%] lg:max-w-[75%] rounded-2xl px-5 py-4 text-sm leading-relaxed shadow-xs transition-all duration-200 relative overflow-hidden",
+                      "max-w-[88%] sm:max-w-[80%] lg:max-w-[75%] rounded-xl px-4 sm:px-5 py-3.5 text-sm leading-relaxed relative overflow-hidden",
                       msg.role === "user"
-                        ? "bg-primary text-primary-foreground font-medium rounded-tr-sm"
+                        ? "bg-primary/10 border border-primary/15 text-foreground font-medium rounded-tr-sm"
                         : "bg-card border border-border rounded-tl-sm text-foreground"
                     )}>
-                    {msg.role === "assistant" && (
-                      <div className="premium-radial-glow -bottom-10 -left-10 bg-primary/10" />
-                    )}
                     {msg.role === "assistant" ? (
                       <div className="space-y-3 relative z-10">
                         <div className="prose prose-sm max-w-none dark:prose-invert chat-prose">
@@ -2739,7 +2577,7 @@ export default function AIAssistant() {
           )}
 
           {/* Composer */}
-          <div className="p-3 sm:p-4 shrink-0 relative w-full mx-auto z-20 bg-card border-t border-border">
+          <div className="px-3 py-4 sm:px-6 shrink-0 relative w-full mx-auto z-20 bg-card border-t border-border">
             {requestError && <div role="alert" className="max-w-4xl mx-auto mb-3 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-foreground flex items-start gap-2"><XCircle className="w-4 h-4 shrink-0 text-destructive" /><div className="flex-1 min-w-0 break-words"><strong>تعذر إكمال الطلب</strong><p className="mt-1">{requestError}</p><p className="mt-1 text-muted-foreground">لو كان الطلب يتضمن تعديل بيانات، تحقق من النتيجة قبل إعادة الإرسال.</p></div><Button type="button" variant="ghost" size="sm" onClick={() => setRequestError(null)}>إغلاق</Button></div>}
             <SlashCommandMenu
               query={input}
@@ -2756,7 +2594,7 @@ export default function AIAssistant() {
                 <Button type="button" size="sm" variant="outline" onClick={endVoiceSession}>إنهاء الجلسة</Button>
               </div>
             )}
-            <div className="bg-background border border-border p-2 rounded-xl flex flex-wrap sm:flex-nowrap gap-1.5 items-center relative max-w-4xl mx-auto">
+            <div className="bg-background border border-border focus-within:border-primary/50 p-2 rounded-2xl flex flex-wrap sm:flex-nowrap gap-1.5 items-center relative max-w-3xl mx-auto transition-colors">
               {/* Hidden legacy file input (resume only) */}
               <input type="file" ref={fileInputRef} accept=".txt,.pdf,.doc,.docx" className="hidden" onChange={handleFileSelect} />
 
@@ -2799,7 +2637,7 @@ export default function AIAssistant() {
               />
 
               <Input ref={inputRef} value={input} onChange={e => setInput(e.target.value)}
-                onKeyDown={e => e.key === "Enter" && handleSend()}
+                onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); void handleSend(); } }}
                 placeholder={voiceMode ? "تحدث ثم راجع النص وأرسله..." : "اكتب أمرك للمساعد الذكي أو / للأوامر السريعة..."}
                 className="flex-1 min-w-[120px] rounded-lg bg-transparent border-0 ring-0 focus-visible:ring-0 focus-visible:ring-offset-0 text-sm shadow-none" />
               <Button onClick={() => void handleSend()} disabled={(!input.trim() && attachedFiles.length === 0 && !resumeFile) || isLoading}
