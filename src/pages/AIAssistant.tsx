@@ -1218,6 +1218,7 @@ export default function AIAssistant() {
   const chatAbort = useRef<AbortController | null>(null);
   useEffect(() => () => chatAbort.current?.abort(), []);
   const [requestError, setRequestError] = useState<string | null>(null);
+  const [replyTiming, setReplyTiming] = useState<{ firstTextMs: number; totalMs: number } | null>(null);
   // Voice mode is opt-in; use only on-device synthesis to avoid new TTS charges
   // or forwarding recruitment data to an additional speech provider.
   const [voiceMode, setVoiceMode] = useState(false);
@@ -1426,6 +1427,7 @@ export default function AIAssistant() {
 
   // Load conversation messages
   const loadConversation = async (convId: string) => {
+    setReplyTiming(null);
     endVoiceSession();
     const { data, error } = await supabase
       .from("chat_messages")
@@ -1521,6 +1523,7 @@ export default function AIAssistant() {
   };
 
   const handleNewChat = () => {
+    setReplyTiming(null);
     endVoiceSession();
     setMessages([]);
     setActiveConversationId(null);
@@ -1598,7 +1601,7 @@ export default function AIAssistant() {
     }));
   }, [conversations, pinnedIds]);
 
-  const parseSSEStream = useCallback(async (resp: Response, onActions: (actions: any[]) => void) => {
+  const parseSSEStream = useCallback(async (resp: Response, onActions: (actions: any[]) => void, onFirstText?: () => void) => {
     const reader = resp.body!.getReader();
     const decoder = new TextDecoder();
     let textBuffer = "";
@@ -1626,6 +1629,7 @@ export default function AIAssistant() {
           if (parsed.type === "actions" && parsed.actions) { onActions(parsed.actions); continue; }
           const content = parsed.choices?.[0]?.delta?.content as string | undefined;
           if (content) {
+            if (!assistantSoFar) onFirstText?.();
             assistantSoFar += content;
             const cleanedText = cleanAIMessageContent(assistantSoFar);
             setMessages(prev => {
@@ -1675,6 +1679,9 @@ export default function AIAssistant() {
     if ((!submittedText && attachedFiles.length === 0 && !resumeFile) || sendingRef.current || isLoading) return;
     sendingRef.current = true;
     setRequestError(null);
+    setReplyTiming(null);
+    const requestStartedAt = performance.now();
+    let firstTextAt: number | null = null;
     setIsLoading(true);
     stopVoiceReply();
     setMicCancelRequest(n => n + 1);
@@ -1768,7 +1775,7 @@ export default function AIAssistant() {
 
       if (contentType.includes("text/event-stream") && resp.body) {
         let pendingActions: any[] = [];
-        spokenReply = await parseSSEStream(resp, (actions) => { pendingActions = actions; });
+        spokenReply = await parseSSEStream(resp, (actions) => { pendingActions = actions; }, () => { firstTextAt ??= performance.now(); });
 
         if (pendingActions.length > 0) {
           setMessages(prev => {
@@ -1802,6 +1809,7 @@ export default function AIAssistant() {
         if (data.error) throw new Error(typeof data.error === "string" ? data.error : "تعذر الحصول على رد من الوكيل.");
         const newMsg: Message = { role: "assistant", content: cleanAIMessageContent(data.content || "") };
         spokenReply = newMsg.content;
+        if (spokenReply.trim()) firstTextAt = performance.now();
         if (data.type === "job_preview" && data.job_data) newMsg.jobPreview = { data: data.job_data, status: "pending" };
         else if (data.type === "job_created" && data.job) { newMsg.jobCreated = data.job; queryClient.invalidateQueries({ queryKey: ["jobs"] }); }
         else if (data.type === "job_updated" && data.job) { newMsg.jobUpdated = data.job; queryClient.invalidateQueries({ queryKey: ["jobs"] }); }
@@ -1817,6 +1825,8 @@ export default function AIAssistant() {
       }
 
       if (!spokenReply.trim()) throw new Error("وصل رد فارغ من خدمة الوكيل. راجع سجل العمليات قبل إعادة طلب يتضمن تعديلاً.");
+      const responseFinishedAt = performance.now();
+      setReplyTiming({ firstTextMs: (firstTextAt ?? responseFinishedAt) - requestStartedAt, totalMs: responseFinishedAt - requestStartedAt });
       if (shouldSpeakReply) speakVoiceReply(spokenReply, replyVoiceEpoch);
       replyCompleted = true;
 
@@ -2587,6 +2597,7 @@ export default function AIAssistant() {
               }}
             />
             <div className="max-w-4xl mx-auto mb-2 flex items-center justify-between gap-2 text-xs text-muted-foreground" role="status"><span>{isLoading ? "جاري معالجة الطلب…" : voiceSession ? (input.trim() ? "تم تحويل كلامك إلى نص — اضغط إرسال" : "الجلسة الصوتية نشطة") : "اكتب رسالتك أو استخدم الميكروفون"}</span>{isLoading && <Button type="button" size="sm" variant="outline" onClick={() => chatAbort.current?.abort()}>إيقاف الانتظار</Button>}</div>
+            {!isLoading && replyTiming && <p className="max-w-4xl mx-auto mb-2 text-xs text-muted-foreground tabular-nums" title="من إرسال الرسالة إلى ظهور أول نص واكتمال الرد، دون مدة قراءة الصوت">آخر رد: بدأ خلال {(replyTiming.firstTextMs / 1000).toFixed(1)} ث · اكتمل خلال {(replyTiming.totalMs / 1000).toFixed(1)} ث</p>}
             {voiceMode && <label className="max-w-4xl mx-auto mb-2 flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={cloudVoice} onChange={e => { cloudVoiceRef.current = e.target.checked; setCloudVoice(e.target.checked); endVoiceSession(); }} /><span>استخدم ElevenLabs للصوت (يرسل نص الرد للخدمة وقد يستهلك الرصيد الحالي)</span></label>}
             {voiceSession && (
               <div className="max-w-4xl mx-auto mb-2 flex items-center justify-between gap-2 rounded-lg border border-primary/30 px-3 py-2 text-xs" role="status">
