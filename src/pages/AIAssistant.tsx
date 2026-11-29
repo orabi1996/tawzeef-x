@@ -87,6 +87,7 @@ import ModelSelector, { getStoredModelChoice, MODEL_OPTIONS, type ModelChoice } 
 import ModelCompareDialog from "@/components/ai-assistant/ModelCompareDialog";
 import { AnimatedDashboardBackground } from "@/components/AnimatedBackground";
 import SpeakButton from "@/components/ai-assistant/SpeakButton";
+import { useSpeechService } from "@/hooks/useSpeechService";
 import { extractTextFromPDF, extractTextFromDocx } from "@/lib/fileParser";
 import { cleanAIMessageContent } from "@/lib/cleanAiMessage";
 
@@ -1209,6 +1210,57 @@ export default function AIAssistant() {
 
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  // Voice mode is opt-in; use only on-device synthesis to avoid new TTS charges
+  // or forwarding recruitment data to an additional speech provider.
+  const [voiceMode, setVoiceMode] = useState(false);
+  const voiceModeRef = useRef(false);
+  const voiceEpoch = useRef(0);
+  const ownedSpeech = useRef<SpeechSynthesisUtterance | null>(null);
+  const stopVoiceReply = useCallback(() => {
+    if (ownedSpeech.current && typeof window !== "undefined" && "speechSynthesis" in window) {
+      ownedSpeech.current = null;
+      window.speechSynthesis.cancel();
+    }
+  }, []);
+  const toggleVoiceMode = () => {
+    const enabled = !voiceModeRef.current;
+    voiceModeRef.current = enabled;
+    voiceEpoch.current += 1;
+    setVoiceMode(enabled);
+    stopVoiceReply();
+  };
+  useEffect(() => () => {
+    voiceModeRef.current = false;
+    voiceEpoch.current += 1;
+    stopVoiceReply();
+  }, [stopVoiceReply]);
+  const speakVoiceReply = (text: string, epoch: number) => {
+    if (!voiceModeRef.current || epoch !== voiceEpoch.current || !text.trim()) return;
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      toast({ title: "القراءة الصوتية غير مدعومة", description: "يمكنك متابعة الرد المكتوب." });
+      return;
+    }
+    const clean = text.replace(/```[\s\S]*?```/g, " ").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[*#`]/g, "").replace(/\s+/g, " ").trim();
+    if (!clean) return;
+    const arabic = /[\u0600-\u06ff]/.test(clean);
+    const lang = arabic ? "ar" : "en";
+    const voices = window.speechSynthesis.getVoices().filter(v => v.localService && v.lang.toLowerCase().startsWith(lang));
+    const voice = voices.find(v => v.lang === (arabic ? "ar-EG" : "en-US")) || voices[0];
+    if (!voice) {
+      toast({ title: "لا يوجد صوت محلي مناسب", description: "الرد متاح نصيًا؛ يمكنك تثبيت صوت عربي أو إنجليزي من إعدادات الجهاز." });
+      return;
+    }
+    stopVoiceReply();
+    const utterance = new SpeechSynthesisUtterance(clean);
+    utterance.voice = voice;
+    utterance.lang = voice.lang;
+    utterance.rate = 0.95;
+    ownedSpeech.current = utterance;
+    const finish = () => { if (ownedSpeech.current === utterance) ownedSpeech.current = null; };
+    utterance.onend = finish;
+    utterance.onerror = finish;
+    window.speechSynthesis.speak(utterance);
+  };
   const [qrDialog, setQrDialog] = useState<{ open: boolean; jobId: string; jobTitle: string }>({ open: false, jobId: "", jobTitle: "" });
   const [editJobModal, setEditJobModal] = useState<{ open: boolean; data: any | null; msgIndex: number | null }>({ open: false, data: null, msgIndex: null });
   const [resumeFile, setResumeFile] = useState<File | null>(null);
@@ -1275,6 +1327,8 @@ export default function AIAssistant() {
 
   // Load conversation messages
   const loadConversation = async (convId: string) => {
+    voiceEpoch.current += 1;
+    stopVoiceReply();
     const { data, error } = await supabase
       .from("chat_messages")
       .select("*")
@@ -1519,6 +1573,10 @@ export default function AIAssistant() {
 
   const handleSend = async () => {
     if ((!input.trim() && attachedFiles.length === 0) || isLoading) return;
+    stopVoiceReply();
+    const replyVoiceEpoch = voiceEpoch.current;
+    const shouldSpeakReply = voiceModeRef.current;
+    let spokenReply = "";
 
     if (attachedFiles.length > 0 || resumeFile) {
       toast({ title: "جاري قراءة الملفات المرفقة...", description: "الرجاء الانتظار حتى يستخرج المساعد النصوص تلقائياً." });
@@ -1633,7 +1691,7 @@ export default function AIAssistant() {
 
       if (contentType.includes("text/event-stream") && resp.body) {
         let pendingActions: any[] = [];
-        await parseSSEStream(resp, (actions) => { pendingActions = actions; });
+        spokenReply = await parseSSEStream(resp, (actions) => { pendingActions = actions; });
 
         if (pendingActions.length > 0) {
           setMessages(prev => {
@@ -1678,6 +1736,7 @@ export default function AIAssistant() {
         const data = await resp.json();
         if (data.error) { toast({ title: "خطأ", description: data.error, variant: "destructive" }); setIsLoading(false); return; }
         const newMsg: Message = { role: "assistant", content: cleanAIMessageContent(data.content || "") };
+        spokenReply = newMsg.content;
         if (data.type === "job_preview" && data.job_data) newMsg.jobPreview = { data: data.job_data, status: "pending" };
         else if (data.type === "job_created" && data.job) { newMsg.jobCreated = data.job; queryClient.invalidateQueries({ queryKey: ["jobs"] }); }
         else if (data.type === "job_updated" && data.job) { newMsg.jobUpdated = data.job; queryClient.invalidateQueries({ queryKey: ["jobs"] }); }
@@ -1692,6 +1751,8 @@ export default function AIAssistant() {
         if (detectedCopilotAction && !newMsg.copilotAction) { newMsg.copilotAction = detectedCopilotAction; }
         setMessages(prev => [...prev, newMsg]);
       }
+
+      if (shouldSpeakReply) speakVoiceReply(spokenReply, replyVoiceEpoch);
 
       // Auto-save after response
       setMessages(prev => {
@@ -2610,6 +2671,14 @@ export default function AIAssistant() {
                 disabled={isLoading}
               />
 
+              {/* Opt-in, on-device spoken replies. Existing transcription remains review-before-send. */}
+              <Button type="button" variant={voiceMode ? "secondary" : "ghost"} size="icon"
+                onClick={toggleVoiceMode} aria-pressed={voiceMode}
+                aria-label={voiceMode ? "إيقاف وضع المحادثة الصوتية" : "تشغيل وضع المحادثة الصوتية"}
+                title={voiceMode ? "إيقاف القراءة التلقائية" : "تشغيل القراءة التلقائية بصوت الجهاز"}
+                className="shrink-0 w-10 h-10 rounded-xl">
+                {voiceMode ? <Volume2 className="w-4 h-4 text-primary" /> : <VolumeX className="w-4 h-4" />}
+              </Button>
               {/* Voice input (STT) */}
               <VoiceInputButton
                 onTranscript={(text) => setInput(prev => (prev ? prev + " " : "") + text)}
