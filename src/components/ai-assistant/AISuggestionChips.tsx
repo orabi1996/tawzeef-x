@@ -11,26 +11,26 @@ const DEFAULT_SUGGESTIONS = [
   {
     icon: Briefcase,
     title: "إنشاء وظيفة جديدة",
-    prompt: "أريد إنشاء وظيفة جديدة لمطور React بخبرة 3 سنوات في الرياض براتب 12000 ريال",
-    color: "text-blue-500 bg-blue-500/10 border-blue-500/20",
+    prompt: "ساعدني في إعداد مسودة وظيفة جديدة، واسألني عن التفاصيل المطلوبة.",
+    color: "text-primary bg-primary/10 border-primary/15",
   },
   {
     icon: Search,
-    title: "ترشيح أفضل الأشكال",
-    prompt: "من هما أفضل 3 مرشحين لوظيفة مصمم واجهات بناءً على نتائج المقابلات والتقييم؟",
-    color: "text-purple-500 bg-purple-500/10 border-purple-500/20",
+    title: "البحث عن المرشحين",
+    prompt: "كيف أبحث عن المرشحين المناسبين لوظيفة محددة؟",
+    color: "text-primary bg-primary/10 border-primary/15",
   },
   {
     icon: Calendar,
     title: "جدولة مقابلة تقنية",
-    prompt: "أريد جدولة مقابلة تقنية مع المرشح أحمد علي يوم الغد الساعة 3 عصراً",
-    color: "text-amber-500 bg-amber-500/10 border-amber-500/20",
+    prompt: "ساعدني في تجهيز مقابلة، واسألني عن المرشح والموعد.",
+    color: "text-primary bg-primary/10 border-primary/15",
   },
   {
     icon: BarChart3,
     title: "ملخص أداء التوظيف",
     prompt: "أعطني تحليلاً شاملاً لأداء عملية التوظيف للشهر الحالي ونسبة القبول لكل مرحلة",
-    color: "text-emerald-500 bg-emerald-500/10 border-emerald-500/20",
+    color: "text-primary bg-primary/10 border-primary/15",
   },
 ];
 
@@ -41,8 +41,8 @@ export default function AISuggestionChips({
   return (
     <div className={cn("space-y-2", className)}>
       <div className="flex items-center gap-1.5 text-xs text-muted-foreground font-medium px-1">
-        <Sparkles className="w-3.5 h-3.5 text-primary animate-pulse" />
-        <span>اقتراحات سريعة للبدء:</span>
+        <Sparkles className="w-3.5 h-3.5 text-primary" />
+        <span>ابدأ بمهمة</span>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -54,16 +54,16 @@ export default function AISuggestionChips({
               whileHover={{ scale: 1.01, y: -1 }}
               whileTap={{ scale: 0.99 }}
               onClick={() => onSelectSuggestion(item.prompt)}
-              className="flex items-start gap-2.5 p-2.5 rounded-xl border border-border/50 bg-card hover:bg-muted/30 text-right transition-all group cursor-pointer shadow-2xs"
+              className="flex items-start gap-2.5 p-4 rounded-xl border border-border bg-card hover:border-primary/40 hover:bg-muted/30 text-start transition-all group cursor-pointer shadow-2xs"
             >
               <div className={cn("p-1.5 rounded-lg shrink-0 border", item.color)}>
                 <Icon className="w-3.5 h-3.5" />
               </div>
               <div className="min-w-0 flex-1">
-                <span className="text-xs font-semibold text-foreground group-hover:text-primary transition-colors block truncate">
+                <span className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors block truncate">
                   {item.title}
                 </span>
-                <p className="text-[10px] text-muted-foreground line-clamp-1 mt-0.5">
+                <p className="text-xs text-muted-foreground line-clamp-2 mt-0.5">
                   {item.prompt}
                 </p>
               </div>
