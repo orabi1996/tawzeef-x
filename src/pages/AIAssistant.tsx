@@ -34,6 +34,7 @@ import {
   Pause,
   Volume2,
   VolumeX,
+  Headphones,
   Loader2,
   Edit3,
   Save
@@ -1214,6 +1215,10 @@ export default function AIAssistant() {
   // or forwarding recruitment data to an additional speech provider.
   const [voiceMode, setVoiceMode] = useState(false);
   const voiceModeRef = useRef(false);
+  const [voiceSession, setVoiceSession] = useState(false);
+  const voiceSessionRef = useRef(false);
+  const [micStartRequest, setMicStartRequest] = useState(0);
+  const [micCancelRequest, setMicCancelRequest] = useState(0);
   const voiceEpoch = useRef(0);
   const ownedSpeech = useRef<SpeechSynthesisUtterance | null>(null);
   const stopVoiceReply = useCallback(() => {
@@ -1222,32 +1227,61 @@ export default function AIAssistant() {
       window.speechSynthesis.cancel();
     }
   }, []);
+  const endVoiceSession = useCallback(() => {
+    voiceSessionRef.current = false;
+    setVoiceSession(false);
+    voiceEpoch.current += 1;
+    setMicCancelRequest(n => n + 1);
+    stopVoiceReply();
+  }, [stopVoiceReply]);
+  const toggleVoiceSession = () => {
+    if (voiceSessionRef.current) { endVoiceSession(); return; }
+    if (isLoading || input.trim() || typeof document === "undefined" || document.hidden) return;
+    voiceModeRef.current = true;
+    voiceSessionRef.current = true;
+    setVoiceMode(true);
+    setVoiceSession(true);
+    stopVoiceReply();
+    setMicStartRequest(n => n + 1);
+  };
+  useEffect(() => {
+    const onHidden = () => {
+      if (document.hidden && voiceSessionRef.current) endVoiceSession();
+    };
+    document.addEventListener("visibilitychange", onHidden);
+    return () => document.removeEventListener("visibilitychange", onHidden);
+  }, [endVoiceSession]);
   const toggleVoiceMode = () => {
     const enabled = !voiceModeRef.current;
     voiceModeRef.current = enabled;
     voiceEpoch.current += 1;
     setVoiceMode(enabled);
-    stopVoiceReply();
+    if (!enabled && voiceSessionRef.current) endVoiceSession();
+    else stopVoiceReply();
   };
   useEffect(() => () => {
     voiceModeRef.current = false;
+    voiceSessionRef.current = false;
     voiceEpoch.current += 1;
     stopVoiceReply();
   }, [stopVoiceReply]);
   const speakVoiceReply = (text: string, epoch: number) => {
-    if (!voiceModeRef.current || epoch !== voiceEpoch.current || !text.trim()) return;
+    if (!voiceModeRef.current || epoch !== voiceEpoch.current) return;
+    if (!text.trim()) { if (voiceSessionRef.current) endVoiceSession(); return; }
     if (typeof window === "undefined" || !("speechSynthesis" in window)) {
       toast({ title: "القراءة الصوتية غير مدعومة", description: "يمكنك متابعة الرد المكتوب." });
+      if (voiceSessionRef.current) endVoiceSession();
       return;
     }
     const clean = text.replace(/```[\s\S]*?```/g, " ").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[*#`]/g, "").replace(/\s+/g, " ").trim();
-    if (!clean) return;
+    if (!clean) { if (voiceSessionRef.current) endVoiceSession(); return; }
     const arabic = /[\u0600-\u06ff]/.test(clean);
     const lang = arabic ? "ar" : "en";
     const voices = window.speechSynthesis.getVoices().filter(v => v.localService && v.lang.toLowerCase().startsWith(lang));
     const voice = voices.find(v => v.lang === (arabic ? "ar-EG" : "en-US")) || voices[0];
     if (!voice) {
       toast({ title: "لا يوجد صوت محلي مناسب", description: "الرد متاح نصيًا؛ يمكنك تثبيت صوت عربي أو إنجليزي من إعدادات الجهاز." });
+      if (voiceSessionRef.current) endVoiceSession();
       return;
     }
     stopVoiceReply();
@@ -1256,9 +1290,18 @@ export default function AIAssistant() {
     utterance.lang = voice.lang;
     utterance.rate = 0.95;
     ownedSpeech.current = utterance;
-    const finish = () => { if (ownedSpeech.current === utterance) ownedSpeech.current = null; };
-    utterance.onend = finish;
-    utterance.onerror = finish;
+    utterance.onend = () => {
+      if (ownedSpeech.current !== utterance) return;
+      ownedSpeech.current = null;
+      if (voiceSessionRef.current && voiceModeRef.current && epoch === voiceEpoch.current && !document.hidden) {
+        setMicStartRequest(n => n + 1);
+      }
+    };
+    utterance.onerror = () => {
+      if (ownedSpeech.current !== utterance) return;
+      ownedSpeech.current = null;
+      if (voiceSessionRef.current) endVoiceSession();
+    };
     window.speechSynthesis.speak(utterance);
   };
   const [qrDialog, setQrDialog] = useState<{ open: boolean; jobId: string; jobTitle: string }>({ open: false, jobId: "", jobTitle: "" });
@@ -1327,8 +1370,7 @@ export default function AIAssistant() {
 
   // Load conversation messages
   const loadConversation = async (convId: string) => {
-    voiceEpoch.current += 1;
-    stopVoiceReply();
+    endVoiceSession();
     const { data, error } = await supabase
       .from("chat_messages")
       .select("*")
@@ -1423,8 +1465,7 @@ export default function AIAssistant() {
   };
 
   const handleNewChat = () => {
-    voiceEpoch.current += 1;
-    stopVoiceReply();
+    endVoiceSession();
     setMessages([]);
     setActiveConversationId(null);
     setSidebarOpen(false);
@@ -1576,9 +1617,11 @@ export default function AIAssistant() {
   const handleSend = async () => {
     if ((!input.trim() && attachedFiles.length === 0) || isLoading) return;
     stopVoiceReply();
+    setMicCancelRequest(n => n + 1);
     const replyVoiceEpoch = voiceEpoch.current;
     const shouldSpeakReply = voiceModeRef.current;
     let spokenReply = "";
+    let replyCompleted = false;
 
     if (attachedFiles.length > 0 || resumeFile) {
       toast({ title: "جاري قراءة الملفات المرفقة...", description: "الرجاء الانتظار حتى يستخرج المساعد النصوص تلقائياً." });
@@ -1755,6 +1798,7 @@ export default function AIAssistant() {
       }
 
       if (shouldSpeakReply) speakVoiceReply(spokenReply, replyVoiceEpoch);
+      replyCompleted = true;
 
       // Auto-save after response
       setMessages(prev => {
@@ -1770,6 +1814,7 @@ export default function AIAssistant() {
         variant: "destructive",
       });
     } finally {
+      if (!replyCompleted && voiceSessionRef.current && replyVoiceEpoch === voiceEpoch.current) endVoiceSession();
       setIsLoading(false);
     }
   };
@@ -2661,6 +2706,12 @@ export default function AIAssistant() {
                 }
               }}
             />
+            {voiceSession && (
+              <div className="max-w-4xl mx-auto mb-2 flex items-center justify-between gap-2 rounded-lg border border-primary/30 px-3 py-2 text-xs" role="status">
+                <span>جلسة صوتية نشطة — يُفتح الميكروفون بعد انتهاء الرد. راجع النص قبل الإرسال.</span>
+                <Button type="button" size="sm" variant="outline" onClick={endVoiceSession}>إنهاء الجلسة</Button>
+              </div>
+            )}
             <div className="bg-card/90 border border-border/60 p-2 rounded-full shadow-md flex gap-2 items-center relative max-w-4xl mx-auto backdrop-blur-md">
               {/* Hidden legacy file input (resume only) */}
               <input type="file" ref={fileInputRef} accept=".txt,.pdf,.doc,.docx" className="hidden" onChange={handleFileSelect} />
@@ -2681,9 +2732,19 @@ export default function AIAssistant() {
                 className="shrink-0 w-10 h-10 rounded-xl">
                 {voiceMode ? <Volume2 className="w-4 h-4 text-primary" /> : <VolumeX className="w-4 h-4" />}
               </Button>
+              <Button type="button" variant={voiceSession ? "secondary" : "ghost"} size="icon"
+                onClick={toggleVoiceSession} aria-pressed={voiceSession}
+                aria-label={voiceSession ? "إنهاء الجلسة الصوتية" : "بدء جلسة صوتية متتابعة"}
+                title={voiceSession ? "إنهاء الجلسة الصوتية" : "بدء جلسة صوتية متتابعة"}
+                disabled={!voiceSession && (isLoading || !!input.trim())}
+                className="shrink-0 w-10 h-10 rounded-xl">
+                <Headphones className={cn("w-4 h-4", voiceSession && "text-primary")} />
+              </Button>
               {/* Voice input (STT) */}
               <VoiceInputButton
-                key={activeConversationId ?? "new-conversation"}
+                autoStartRequest={micStartRequest}
+                cancelRequest={micCancelRequest}
+                onSessionPaused={() => { if (voiceSessionRef.current) endVoiceSession(); }}
                 autoStop={voiceMode}
                 onRecordingStart={() => {
                   voiceEpoch.current += 1;
