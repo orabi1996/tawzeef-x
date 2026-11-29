@@ -112,7 +112,7 @@ export function useSubscriptionPlans() {
     gcTime: 30 * 60 * 1000,
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("subscription_plans" as any)
+        .from("subscription_plans")
         .select("*")
         .eq("is_active", true)
         .order("sort_order");
@@ -137,13 +137,13 @@ export function useMySubscription() {
 
       // 1) Get all company memberships
       const { data: memberRows, error: memberErr } = await supabase
-        .from("company_members" as any)
+        .from("company_members")
         .select("company_id")
         .eq("user_id", user.id);
 
       if (memberErr || !memberRows || memberRows.length === 0) return null;
 
-      const companyIds = memberRows.map((r: CompanyMemberRow) => r.company_id);
+      const companyIds = memberRows.map(r => r.company_id);
       const { data: companiesData } = await supabase
         .from("companies")
         .select("id, parent_company_id")
@@ -158,14 +158,14 @@ export function useMySubscription() {
 
       // 2) Get company subscription by company_id OR fallback to user_id
       let { data: subRow, error } = await supabase
-        .from("company_subscriptions" as any)
+        .from("company_subscriptions")
         .select("*")
         .eq("company_id", targetCompanyId)
         .maybeSingle();
 
       if (!subRow) {
         const { data: userSub } = await supabase
-          .from("company_subscriptions" as any)
+          .from("company_subscriptions")
           .select("*")
           .eq("user_id", user.id)
           .maybeSingle();
@@ -175,7 +175,7 @@ export function useMySubscription() {
       // 3) Auto-reconcile with latest paid invoice from company_invoices if present!
       try {
         const { data: latestInvoice } = await supabase
-          .from("company_invoices" as any)
+          .from("company_invoices")
           .select("*")
           .eq("company_id", targetCompanyId)
           .eq("status", "paid")
@@ -260,7 +260,7 @@ export function useCreateUpgradeRequest() {
       if (!user) throw new Error("المستخدم غير مسجل الدخول");
 
       const { data: memberRows } = await supabase
-        .from("company_members" as any)
+        .from("company_members")
         .select("company_id")
         .eq("user_id", user.id);
 
@@ -335,7 +335,7 @@ export function useCreateUpgradeRequest() {
 
         // Check user_roles table for admins
         const { data: adminRoles } = await supabase
-          .from("user_roles" as any)
+          .from("user_roles")
           .select("user_id")
           .eq("role", "admin");
         (adminRoles || []).forEach((r: any) => r.user_id && adminUserIds.add(r.user_id));
@@ -496,7 +496,7 @@ export function useUpgradeRequests() {
       let dbRequests: UpgradeRequestRow[] = [];
       try {
         const { data, error } = await supabase
-          .from("subscription_upgrade_requests" as any)
+          .from("subscription_upgrade_requests")
           .select("*")
           .order("created_at", { ascending: false });
 
@@ -576,7 +576,7 @@ export function useAdminCustomUpgradeSubscription() {
 
       // 1) Update/Upsert company subscription
       const { data: existing } = await supabase
-        .from("company_subscriptions" as any)
+        .from("company_subscriptions")
         .select("id")
         .eq("company_id", companyId)
         .maybeSingle();
@@ -922,7 +922,7 @@ export function useCompanyInvoices() {
 
       try {
         const { data, error } = await supabase
-          .from("company_invoices" as any)
+          .from("company_invoices")
           .select("*")
           .order("created_at", { ascending: false });
 

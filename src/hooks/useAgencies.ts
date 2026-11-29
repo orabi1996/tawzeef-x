@@ -36,7 +36,7 @@ export function useAllAgencies() {
     staleTime: 5 * 60 * 1000,
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("agencies" as any)
+        .from("agencies")
         .select("*")
         .order("created_at", { ascending: false });
       if (error) throw error;
@@ -57,7 +57,7 @@ export function useMyAgencies() {
       // 1) Direct Agency Session from LocalStorage
       if (storedAgencyId) {
         const { data: ag } = await supabase
-          .from("agencies" as any)
+          .from("agencies")
           .select("*")
           .eq("id", storedAgencyId)
           .maybeSingle();
@@ -82,7 +82,7 @@ export function useMyAgencies() {
       const targetEmail = storedAgencyEmail || user?.email;
       if (targetEmail) {
         const { data: byEmail } = await supabase
-          .from("agencies" as any)
+          .from("agencies")
           .select("*")
           .eq("contact_email", targetEmail.toLowerCase().trim());
         if (byEmail && byEmail.length > 0) {

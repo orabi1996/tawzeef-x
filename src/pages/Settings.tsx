@@ -313,7 +313,7 @@ function SecuritySection() {
     if (!user) return;
     (async () => {
       const { data } = await supabase
-        .from("password_policies" as any)
+        .from("password_policies")
         .select("*")
         .eq("user_id", user.id)
         .maybeSingle();
