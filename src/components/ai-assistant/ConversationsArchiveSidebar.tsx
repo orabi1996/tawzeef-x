@@ -160,11 +160,11 @@ export default function ConversationsArchiveSidebar({
       )}
     >
       {/* Top Header Card */}
-      <div className="p-4 border-b border-border/30 shrink-0 bg-gradient-to-b from-primary/5 via-card/80 to-transparent space-y-3 min-w-[320px]">
+      <div className="p-4 border-b border-border/30 shrink-0 bg-card space-y-3 min-w-[320px]">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <div className="p-2 rounded-xl bg-primary/10 text-primary border border-primary/20 shadow-sm">
-              <MessageSquare className="w-4 h-4 animate-pulse" />
+              <MessageSquare className="w-4 h-4" />
             </div>
             <div>
               <h2 className="text-sm font-black text-foreground flex items-center gap-1.5">
@@ -173,7 +173,7 @@ export default function ConversationsArchiveSidebar({
                   {conversations.length}
                 </Badge>
               </h2>
-              <p className="text-[10px] text-muted-foreground font-semibold">سجل استشارات وسجلات الذكاء الاصطناعي</p>
+              <p className="text-[10px] text-muted-foreground font-semibold">محادثات Agent X</p>
             </div>
           </div>
 
@@ -203,7 +203,7 @@ export default function ConversationsArchiveSidebar({
         {/* New Chat Primary Button */}
         <Button
           onClick={onNewChat}
-          className="w-full text-xs font-extrabold h-9 gap-2 rounded-xl bg-gradient-to-r from-primary via-indigo-600 to-primary/90 text-primary-foreground shadow-md hover:shadow-lg hover:scale-[1.01] transition-all duration-200"
+          className="w-full text-xs font-extrabold h-9 gap-2 rounded-xl bg-primary text-primary-foreground shadow-md hover:shadow-lg hover:scale-[1.01] transition-all duration-200"
         >
           <Plus className="w-4 h-4" />
           محادثة جديدة بالذكاء الاصطناعي
