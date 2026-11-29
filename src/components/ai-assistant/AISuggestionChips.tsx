@@ -45,25 +45,25 @@ export default function AISuggestionChips({
         <span>ابدأ بمهمة</span>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {DEFAULT_SUGGESTIONS.map((item, idx) => {
           const Icon = item.icon;
           return (
             <motion.button
               key={idx}
-              whileHover={{ scale: 1.01, y: -1 }}
+              whileHover={{ y: -1 }}
               whileTap={{ scale: 0.99 }}
               onClick={() => onSelectSuggestion(item.prompt)}
-              className="flex items-start gap-2.5 p-4 rounded-xl border border-border bg-card hover:border-primary/40 hover:bg-muted/30 text-start transition-all group cursor-pointer shadow-2xs"
+              className="flex items-start gap-3 p-4 rounded-xl border border-border bg-background hover:border-primary/40 hover:bg-muted/30 text-start transition-colors group cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
             >
               <div className={cn("p-1.5 rounded-lg shrink-0 border", item.color)}>
                 <Icon className="w-3.5 h-3.5" />
               </div>
               <div className="min-w-0 flex-1">
-                <span className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors block truncate">
+                <span className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors block">
                   {item.title}
                 </span>
-                <p className="text-xs text-muted-foreground line-clamp-2 mt-0.5">
+                <p className="text-xs leading-5 text-muted-foreground line-clamp-2 mt-1">
                   {item.prompt}
                 </p>
               </div>

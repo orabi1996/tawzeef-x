@@ -153,14 +153,14 @@ export default function ConversationsArchiveSidebar({
   return (
     <div
       className={cn(
-        "fixed lg:relative inset-y-0 right-0 z-30 h-full border-l border-border/30 bg-card/90 backdrop-blur-2xl transition-all duration-300 flex flex-col shadow-2xl lg:shadow-none overflow-hidden shrink-0",
+        "fixed lg:relative inset-y-0 right-0 z-30 h-full border-l border-border/30 bg-muted/25 transition-[width,opacity,transform] duration-200 flex flex-col shadow-2xl lg:shadow-none overflow-hidden shrink-0",
         sidebarOpen
-          ? "w-80 translate-x-0 opacity-100"
+          ? "w-64 sm:w-72 translate-x-0 opacity-100"
           : "w-0 lg:w-0 translate-x-full lg:translate-x-0 border-0 opacity-0 pointer-events-none"
       )}
     >
       {/* Top Header Card */}
-      <div className="p-4 border-b border-border/30 shrink-0 bg-card space-y-3 min-w-[320px]">
+      <div className="p-4 border-b border-border/30 shrink-0 bg-card space-y-3 min-w-[256px] sm:min-w-[288px]">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <div className="p-2 rounded-xl bg-primary/10 text-primary border border-primary/20 shadow-sm">
@@ -168,7 +168,7 @@ export default function ConversationsArchiveSidebar({
             </div>
             <div>
               <h2 className="text-sm font-black text-foreground flex items-center gap-1.5">
-                أرشيف المحادثات
+                المحادثات
                 <Badge variant="secondary" className="text-[10px] font-bold px-1.5 py-0.2 bg-primary/10 text-primary border-0">
                   {conversations.length}
                 </Badge>
@@ -203,10 +203,10 @@ export default function ConversationsArchiveSidebar({
         {/* New Chat Primary Button */}
         <Button
           onClick={onNewChat}
-          className="w-full text-xs font-extrabold h-9 gap-2 rounded-xl bg-primary text-primary-foreground shadow-md hover:shadow-lg hover:scale-[1.01] transition-all duration-200"
+          className="w-full text-xs font-extrabold h-9 gap-2 rounded-xl bg-primary text-primary-foreground shadow-none transition-colors duration-200"
         >
           <Plus className="w-4 h-4" />
-          محادثة جديدة بالذكاء الاصطناعي
+          محادثة جديدة
         </Button>
 
         {/* Search Input */}
@@ -243,7 +243,7 @@ export default function ConversationsArchiveSidebar({
             onClick={() => setActiveFilter("pinned")}
             className={cn(
               "px-2.5 py-1 rounded-lg border transition-all shrink-0 flex items-center gap-1",
-              activeFilter === "pinned" ? "bg-amber-500 text-white border-amber-500" : "bg-muted/40 text-muted-foreground hover:text-foreground border-border/20"
+              activeFilter === "pinned" ? "bg-primary/10 text-primary border-primary/20" : "bg-muted/40 text-muted-foreground hover:text-foreground border-border/20"
             )}
           >
             <Pin className="w-3 h-3" />
@@ -253,7 +253,7 @@ export default function ConversationsArchiveSidebar({
             onClick={() => setActiveFilter("jobs")}
             className={cn(
               "px-2.5 py-1 rounded-lg border transition-all shrink-0 flex items-center gap-1",
-              activeFilter === "jobs" ? "bg-blue-600 text-white border-blue-600" : "bg-muted/40 text-muted-foreground hover:text-foreground border-border/20"
+              activeFilter === "jobs" ? "bg-primary/10 text-primary border-primary/20" : "bg-muted/40 text-muted-foreground hover:text-foreground border-border/20"
             )}
           >
             <Briefcase className="w-3 h-3" />
@@ -263,7 +263,7 @@ export default function ConversationsArchiveSidebar({
             onClick={() => setActiveFilter("interviews")}
             className={cn(
               "px-2.5 py-1 rounded-lg border transition-all shrink-0 flex items-center gap-1",
-              activeFilter === "interviews" ? "bg-purple-600 text-white border-purple-600" : "bg-muted/40 text-muted-foreground hover:text-foreground border-border/20"
+              activeFilter === "interviews" ? "bg-primary/10 text-primary border-primary/20" : "bg-muted/40 text-muted-foreground hover:text-foreground border-border/20"
             )}
           >
             <Calendar className="w-3 h-3" />

@@ -1,5 +1,5 @@
 import React from "react";
-import { Bot, Plus, MessageSquare } from "lucide-react";
+import { PanelRight, Plus, MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -22,7 +22,7 @@ export default function AIChatHeader({
   children,
 }: AIChatHeaderProps) {
   return (
-    <div className="flex items-center justify-between p-3.5 px-4 sm:px-5 border-b border-border/40 bg-card sticky top-0 z-20 shrink-0">
+    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-3 sm:px-5 border-b border-border bg-background shrink-0">
       <div className="flex items-center gap-3">
         {onToggleSidebar && (
           <TooltipProvider>
@@ -37,7 +37,7 @@ export default function AIChatHeader({
                   onClick={onToggleSidebar}
                   aria-label="سجل المحادثات"
                 >
-                  <MessageSquare className="w-4 h-4" />
+                  <PanelRight className="w-4 h-4" />
                 </Button>
               </TooltipTrigger>
               <TooltipContent className="text-xs">
@@ -49,7 +49,7 @@ export default function AIChatHeader({
 
         <div className="relative">
           <div className="w-9 h-9 rounded-xl bg-primary flex items-center justify-center text-primary-foreground ">
-            <Bot className="w-4.5 h-4.5" />
+            <span className="text-xl font-bold" aria-hidden="true">X</span>
           </div>
         </div>
 
@@ -70,7 +70,7 @@ export default function AIChatHeader({
         </div>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5 flex-wrap">
         {children}
         <TooltipProvider>
           <Tooltip>
@@ -79,7 +79,7 @@ export default function AIChatHeader({
                 variant="outline"
                 size="sm"
                 onClick={onClearChat}
-                disabled={messageCount <= 0 || isStreaming}
+                disabled={isStreaming}
                 className="h-8 px-3 text-xs gap-1.5 rounded-lg border-border hover:bg-muted transition-all font-bold"
               >
                 <Plus className="w-3.5 h-3.5" />
