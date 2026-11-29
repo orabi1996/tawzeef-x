@@ -1226,8 +1226,22 @@ export default function AIAssistant() {
   const [micStartRequest, setMicStartRequest] = useState(0);
   const [micCancelRequest, setMicCancelRequest] = useState(0);
   const voiceEpoch = useRef(0);
+  const [cloudVoice, setCloudVoice] = useState(false);
+  const cloudVoiceRef = useRef(false);
+  const cloudAbort = useRef<AbortController | null>(null);
+  const cloudAudio = useRef<HTMLAudioElement | null>(null);
+  const cloudUrl = useRef<string | null>(null);
   const ownedSpeech = useRef<SpeechSynthesisUtterance | null>(null);
   const stopVoiceReply = useCallback(() => {
+    cloudAbort.current?.abort();
+    cloudAbort.current = null;
+    if (cloudAudio.current) {
+      cloudAudio.current.onended = null;
+      cloudAudio.current.onerror = null;
+      cloudAudio.current.pause();
+      cloudAudio.current = null;
+    }
+    if (cloudUrl.current) { URL.revokeObjectURL(cloudUrl.current); cloudUrl.current = null; }
     if (ownedSpeech.current && typeof window !== "undefined" && "speechSynthesis" in window) {
       ownedSpeech.current = null;
       window.speechSynthesis.cancel();
@@ -1271,16 +1285,51 @@ export default function AIAssistant() {
     voiceEpoch.current += 1;
     stopVoiceReply();
   }, [stopVoiceReply]);
+  const resumeVoiceSession = (epoch: number) => {
+    if (voiceSessionRef.current && voiceModeRef.current && epoch === voiceEpoch.current && !document.hidden) setMicStartRequest(n => n + 1);
+  };
+  const playCloudReply = async (clean: string, epoch: number) => {
+    stopVoiceReply();
+    const controller = new AbortController();
+    cloudAbort.current = controller;
+    const timeout = window.setTimeout(() => controller.abort(), 20000);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) throw new Error("يلزم تسجيل الدخول.");
+      if (controller.signal.aborted || epoch !== voiceEpoch.current) return;
+      const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/elevenlabs-tts`, {
+        method: "POST", signal: controller.signal,
+        headers: { "Content-Type": "application/json", apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ text: clean.slice(0, 1500), modelId: "eleven_multilingual_v2" }),
+      });
+      if (!response.ok || !response.headers.get("content-type")?.includes("audio/")) throw new Error("الخدمة الصوتية غير متاحة.");
+      const blob = await response.blob();
+      if (controller.signal.aborted || epoch !== voiceEpoch.current) return;
+      const url = URL.createObjectURL(blob);
+      cloudUrl.current = url;
+      const audio = new Audio(url);
+      cloudAudio.current = audio;
+      audio.onended = () => { if (cloudAudio.current === audio) { stopVoiceReply(); resumeVoiceSession(epoch); } };
+      audio.onerror = () => { if (cloudAudio.current === audio) { stopVoiceReply(); if (voiceSessionRef.current) endVoiceSession(); } };
+      await audio.play();
+    } catch {
+      if (cloudAbort.current !== controller || epoch !== voiceEpoch.current) return;
+      stopVoiceReply();
+      toast({ title: "تعذر تشغيل الصوت عبر الخدمة", description: "الرد النصي متاح. تحقق من إعدادات الصوت أو الرصيد." });
+      if (voiceSessionRef.current) endVoiceSession();
+    } finally { window.clearTimeout(timeout); }
+  };
   const speakVoiceReply = (text: string, epoch: number) => {
     if (!voiceModeRef.current || epoch !== voiceEpoch.current) return;
     if (!text.trim()) { if (voiceSessionRef.current) endVoiceSession(); return; }
+    const clean = text.replace(/```[\s\S]*?```/g, " ").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[*#`]/g, "").replace(/\s+/g, " ").trim();
+    if (!clean) { if (voiceSessionRef.current) endVoiceSession(); return; }
+    if (cloudVoiceRef.current) { void playCloudReply(clean, epoch); return; }
     if (typeof window === "undefined" || !("speechSynthesis" in window)) {
       toast({ title: "القراءة الصوتية غير مدعومة", description: "يمكنك متابعة الرد المكتوب." });
       if (voiceSessionRef.current) endVoiceSession();
       return;
     }
-    const clean = text.replace(/```[\s\S]*?```/g, " ").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[*#`]/g, "").replace(/\s+/g, " ").trim();
-    if (!clean) { if (voiceSessionRef.current) endVoiceSession(); return; }
     const arabic = /[\u0600-\u06ff]/.test(clean);
     const lang = arabic ? "ar" : "en";
     const voices = window.speechSynthesis.getVoices().filter(v => v.localService && v.lang.toLowerCase().startsWith(lang));
@@ -2691,6 +2740,7 @@ export default function AIAssistant() {
                 inputRef.current?.focus();
               }}
             />
+            {voiceMode && <label className="max-w-4xl mx-auto mb-2 flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={cloudVoice} onChange={e => { cloudVoiceRef.current = e.target.checked; setCloudVoice(e.target.checked); endVoiceSession(); }} /><span>استخدم ElevenLabs للصوت (يرسل نص الرد للخدمة وقد يستهلك الرصيد الحالي)</span></label>}
             {voiceSession && (
               <div className="max-w-4xl mx-auto mb-2 flex items-center justify-between gap-2 rounded-lg border border-primary/30 px-3 py-2 text-xs" role="status">
                 <span>جلسة صوتية نشطة — يُفتح الميكروفون بعد انتهاء الرد. راجع النص قبل الإرسال.</span>
