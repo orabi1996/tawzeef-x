@@ -1215,6 +1215,8 @@ export default function AIAssistant() {
 
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const sendingRef = useRef(false);
+  const [requestError, setRequestError] = useState<string | null>(null);
   // Voice mode is opt-in; use only on-device synthesis to avoid new TTS charges
   // or forwarding recruitment data to an additional speech provider.
   const [voiceMode, setVoiceMode] = useState(false);
@@ -1618,8 +1620,12 @@ export default function AIAssistant() {
     }
   };
 
-  const handleSend = async () => {
-    if ((!input.trim() && attachedFiles.length === 0) || isLoading) return;
+  const handleSend = async (promptOverride?: string) => {
+    const submittedText = (promptOverride ?? input).trim();
+    if ((!submittedText && attachedFiles.length === 0 && !resumeFile) || sendingRef.current || isLoading) return;
+    sendingRef.current = true;
+    setRequestError(null);
+    setIsLoading(true);
     stopVoiceReply();
     setMicCancelRequest(n => n + 1);
     const replyVoiceEpoch = voiceEpoch.current;
@@ -1659,7 +1665,7 @@ export default function AIAssistant() {
     const filesText = fileSummaries.join("\n\n");
     const fileLabels = attachedFiles.map(f => `📎 ${f.file.name}`).join(" ");
 
-    const userPromptRaw = input.trim();
+    const userPromptRaw = submittedText;
     const detectedCopilotAction = detectCopilotActionFromText(userPromptRaw, {
       jobs,
       candidates,
@@ -1667,7 +1673,7 @@ export default function AIAssistant() {
       currentUserId: user?.id,
     });
 
-    const userContent = input.trim() + (resumeFile ? ` 📎 ${resumeFile.name}` : "") + (fileLabels ? ` ${fileLabels}` : "");
+    const userContent = submittedText + (resumeFile ? ` 📎 ${resumeFile.name}` : "") + (fileLabels ? ` ${fileLabels}` : "");
     const userMsg: Message = { role: "user", content: userContent || "تحليل الملفات المرفقة" };
     setInput("");
     setAttachedFiles([]);
@@ -1678,9 +1684,10 @@ export default function AIAssistant() {
 
     try {
       const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token || import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+      if (!session?.access_token) throw new Error("انتهت جلسة تسجيل الدخول. سجّل الدخول مرة أخرى.");
+      const token = session.access_token;
 
-      let resp = await fetch(CHAT_URL, {
+      const resp = await fetch(CHAT_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({
@@ -1691,35 +1698,10 @@ export default function AIAssistant() {
         }),
       });
 
-      // Silent automated exponential retries on 429 rate limit (up to 3 attempts)
-      let attempts = 0;
-      while (resp.status === 429 && attempts < 3) {
-        attempts++;
-        await new Promise(r => setTimeout(r, attempts * 1000));
-        resp = await fetch(CHAT_URL, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body: JSON.stringify({
-            messages: allMessages.map(m => ({ role: m.role, content: m.content })),
-            ...(resumeText ? { resume_text: resumeText } : {}),
-            ...(filesText ? { attached_files_text: filesText } : {}),
-            ...(modelChoice !== "auto" ? { model_override: modelChoice } : {}),
-          }),
-        });
-      }
-
-      if (resp.status === 429) {
-        setMessages(prev => [
-          ...prev,
-          {
-            role: "assistant",
-            content: "⚠️ **الخادم مشغول حالياً بكثرة الطلبات المتتابعة.** جاري تحسين الاستجابة، يرجى الانتظار بضع ثوانٍ وإعادة إرسال الطلب! 🚀",
-          }
-        ]);
-        setIsLoading(false);
-        return;
-      }
-      if (resp.status === 402) { toast({ title: "يرجى إضافة رصيد للاستمرار", variant: "destructive" }); setIsLoading(false); return; }
+      // Do not replay potentially mutating chat commands automatically.
+      if (resp.status === 429) throw new Error("تم بلوغ حد الطلبات. حاول مرة أخرى بعد قليل.");
+      if (resp.status === 402) throw new Error("رصيد مزود الذكاء الاصطناعي غير متاح. راجع إعدادات الخدمة.");
+      if (resp.status === 401 || resp.status === 403) throw new Error("لا يمكن الوصول إلى خدمة الوكيل بهذه الجلسة.");
       if (!resp.ok) {
         let errorMessage = "Failed";
         try {
@@ -1783,7 +1765,7 @@ export default function AIAssistant() {
         }
       } else {
         const data = await resp.json();
-        if (data.error) { toast({ title: "خطأ", description: data.error, variant: "destructive" }); setIsLoading(false); return; }
+        if (data.error) throw new Error(typeof data.error === "string" ? data.error : "تعذر الحصول على رد من الوكيل.");
         const newMsg: Message = { role: "assistant", content: cleanAIMessageContent(data.content || "") };
         spokenReply = newMsg.content;
         if (data.type === "job_preview" && data.job_data) newMsg.jobPreview = { data: data.job_data, status: "pending" };
@@ -1801,6 +1783,7 @@ export default function AIAssistant() {
         setMessages(prev => [...prev, newMsg]);
       }
 
+      if (!spokenReply.trim()) throw new Error("وصل رد فارغ من خدمة الوكيل. راجع سجل العمليات قبل إعادة طلب يتضمن تعديلاً.");
       if (shouldSpeakReply) speakVoiceReply(spokenReply, replyVoiceEpoch);
       replyCompleted = true;
 
@@ -1811,14 +1794,14 @@ export default function AIAssistant() {
       });
     } catch (e) {
       console.error(e);
-      const msg = e instanceof Error ? e.message : "Failed";
-      toast({
-        title: msg === "Failed" ? "خطأ في الاتصال" : "خطأ في مساعد AI",
-        description: msg === "Failed" ? "يرجى التحقق من اتصالك بالإنترنت والمحاولة مرة أخرى." : msg,
-        variant: "destructive",
-      });
+      const msg = e instanceof Error ? e.message : "تعذر الاتصال بالوكيل";
+      setRequestError(msg === "Failed" || msg === "Failed to fetch" ? "تعذر الاتصال بخدمة Agent X. تحقق من الاتصال." : msg);
+      setInput(prev => prev || submittedText);
+      setMessages(prev => prev.map(m => m.isStreaming ? { ...m, isStreaming: false } : m));
+      toast({ title: "تعذر إكمال الطلب", description: "راجع رسالة الخطأ في المحادثة قبل إعادة الإرسال.", variant: "destructive" });
     } finally {
       if (!replyCompleted && voiceSessionRef.current && replyVoiceEpoch === voiceEpoch.current) endVoiceSession();
+      sendingRef.current = false;
       setIsLoading(false);
     }
   };
@@ -2209,7 +2192,6 @@ export default function AIAssistant() {
 
   return (
     <DashboardLayout>
-      <AnimatedDashboardBackground />
       <style>{`
         .chat-prose {
           font-size: 0.875rem;
@@ -2310,7 +2292,7 @@ export default function AIAssistant() {
           pointer-events: none;
         }
       `}</style>
-      <div className="-m-4 sm:-m-6 lg:-m-8 h-[calc(100dvh-4rem)] lg:h-[calc(100vh-4rem)] flex overflow-hidden relative z-10 bg-background/50" dir="rtl">
+      <div className="h-[calc(100dvh-7rem)] min-h-[420px] flex overflow-hidden relative bg-card border border-border rounded-xl" dir="rtl">
         {/* Sidebar - Conversations Archive */}
         <ConversationsArchiveSidebar
           conversations={conversationsWithPin}
@@ -2345,7 +2327,7 @@ export default function AIAssistant() {
           </AIChatHeader>
 
           {/* Executive AI Copilot Command Bar & Launcher Dock */}
-          <div className="px-4 py-2 border-b border-border/30 bg-card/60 backdrop-blur-md flex items-center justify-between text-xs gap-3 overflow-x-auto no-scrollbar">
+          <div className="px-3 sm:px-5 py-2 border-b border-border bg-card flex items-center justify-between text-xs gap-3 overflow-x-auto no-scrollbar">
             <CopilotCommandBar onLaunch={handleLaunchCopilotCommand} disabled={isLoading} />
 
             <div className="flex items-center gap-2 shrink-0 border-r border-border/40 pr-3 mr-1">
@@ -2360,34 +2342,34 @@ export default function AIAssistant() {
           </div>
 
           {/* Messages */}
-          <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 bg-transparent min-h-0">
+          <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 bg-background min-h-0">
             {messages.length === 0 ? (
               <motion.div
                 initial={{ opacity: 0, scale: 0.96 }}
                 animate={{ opacity: 1, scale: 1 }}
-                className="flex flex-col items-center justify-center text-center my-auto min-h-full py-8 max-w-xl mx-auto px-4"
+                className="flex flex-col items-start justify-center text-start my-auto min-h-full py-8 max-w-2xl mx-auto px-2 sm:px-6"
               >
                 <div className="relative mb-3">
-                  <div className="w-16 h-16 rounded-3xl bg-gradient-to-tr from-primary via-primary/80 to-purple-600 flex items-center justify-center text-primary-foreground shadow-xl shadow-primary/20 border border-primary/20">
+                  <div className="w-14 h-14 rounded-xl bg-primary/10 flex items-center justify-center text-primary border border-primary/15">
                     <Bot className="w-8 h-8" />
                   </div>
-                  <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-500 border-2 border-background animate-pulse" />
+                  
                 </div>
                 
                 <Badge variant="outline" className="mb-2.5 bg-primary/10 text-primary border-primary/20 px-3 py-0.5 text-[11px] gap-1 font-bold">
                   <Sparkles className="w-3 h-3 text-primary animate-pulse" />
-                  مساعد التوظيف الذكي v2.0
+                  Agent X · مساحة العمل الذكية
                 </Badge>
 
-                <h2 className="text-xl font-extrabold text-foreground mb-1">كيف تود تطوير عملية التوظيف اليوم؟</h2>
+                <h2 className="text-xl font-extrabold text-foreground mb-1">كيف أقدر أساعدك اليوم؟</h2>
                 <p className="text-xs text-muted-foreground max-w-md leading-relaxed mb-6 font-medium">
-                  أنا مستشارك الذكي المتقدم في منصة Tawzeef-X. اختر إحدى المهام أدناه أو اكتب سؤالك لتلقي تقارير وتحليلات فورية.
+                  اسأل عن التوظيف، حضّر تقريرًا أو ابدأ مهمة جديدة. يمكنك الكتابة أو استخدام الميكروفون.
                 </p>
 
                 <AISuggestionChips
                   onSelectSuggestion={(prompt) => {
                     setInput(prompt);
-                    setTimeout(() => handleSend(), 50);
+                    inputRef.current?.focus();
                   }}
                   className="w-full"
                 />
@@ -2405,7 +2387,7 @@ export default function AIAssistant() {
                   >
                     {/* Assistant Bot Avatar (Right side) */}
                     {msg.role === "assistant" && (
-                      <div className="w-8.5 h-8.5 rounded-xl bg-gradient-to-br from-primary via-indigo-600 to-primary/80 flex items-center justify-center shrink-0 mt-1 shadow-md border border-primary/10">
+                      <div className="w-9 h-9 rounded-lg bg-primary flex items-center justify-center shrink-0 mt-1">
                         <Bot className="w-4.5 h-4.5 text-primary-foreground" />
                       </div>
                     )}
@@ -2413,8 +2395,8 @@ export default function AIAssistant() {
                     <div className={cn(
                       "max-w-[88%] sm:max-w-[80%] lg:max-w-[75%] rounded-2xl px-5 py-4 text-sm leading-relaxed shadow-xs transition-all duration-200 relative overflow-hidden",
                       msg.role === "user"
-                        ? "bg-md-primary text-md-on-primary font-medium rounded-tr-xs shadow-md3-1"
-                        : "bg-card/90 border border-border/60 rounded-tl-xs text-foreground shadow-xs backdrop-blur-md dark:bg-card/70"
+                        ? "bg-primary text-primary-foreground font-medium rounded-tr-sm"
+                        : "bg-card border border-border rounded-tl-sm text-foreground"
                     )}>
                     {msg.role === "assistant" && (
                       <div className="premium-radial-glow -bottom-10 -left-10 bg-primary/10" />
@@ -2661,7 +2643,7 @@ export default function AIAssistant() {
             )}
             {isLoading && !messages[messages.length - 1]?.isStreaming && (
               <div className="flex justify-start items-start gap-3">
-                <div className="w-8.5 h-8.5 rounded-xl bg-gradient-to-br from-primary via-indigo-600 to-primary/80 flex items-center justify-center shrink-0 mt-1 shadow-md border border-primary/10">
+                <div className="w-9 h-9 rounded-lg bg-primary flex items-center justify-center shrink-0 mt-1">
                   <Bot className="w-4.5 h-4.5 text-primary-foreground" />
                 </div>
                 <div className="bg-card/90 border border-border/40 rounded-2xl rounded-tl-xs px-5 py-3.5 shadow-md">
@@ -2699,15 +2681,14 @@ export default function AIAssistant() {
             </div>
           )}
 
-          {/* Input Floating Capsule Card */}
-          <div className="p-3 sm:p-4 pt-1 pb-4 shrink-0 relative w-full max-w-full mx-auto z-20 bg-background/70 backdrop-blur-md border-t border-border/20">
+          {/* Composer */}
+          <div className="p-3 sm:p-4 shrink-0 relative w-full mx-auto z-20 bg-card border-t border-border">
+            {requestError && <div role="alert" className="max-w-4xl mx-auto mb-3 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-foreground flex items-start gap-2"><XCircle className="w-4 h-4 shrink-0 text-destructive" /><div className="flex-1 min-w-0 break-words"><strong>تعذر إكمال الطلب</strong><p className="mt-1">{requestError}</p><p className="mt-1 text-muted-foreground">لو كان الطلب يتضمن تعديل بيانات، تحقق من النتيجة قبل إعادة الإرسال.</p></div><Button type="button" variant="ghost" size="sm" onClick={() => setRequestError(null)}>إغلاق</Button></div>}
             <SlashCommandMenu
               query={input}
               onSelect={(cmd: SlashCommand) => {
                 setInput(cmd.prompt);
-                if (cmd.autoSend) {
-                  setTimeout(() => handleSend(), 50);
-                }
+                inputRef.current?.focus();
               }}
             />
             {voiceSession && (
@@ -2716,7 +2697,7 @@ export default function AIAssistant() {
                 <Button type="button" size="sm" variant="outline" onClick={endVoiceSession}>إنهاء الجلسة</Button>
               </div>
             )}
-            <div className="bg-card/90 border border-border/60 p-2 rounded-full shadow-md flex gap-2 items-center relative max-w-4xl mx-auto backdrop-blur-md">
+            <div className="bg-background border border-border p-2 rounded-xl flex flex-wrap sm:flex-nowrap gap-1.5 items-center relative max-w-4xl mx-auto">
               {/* Hidden legacy file input (resume only) */}
               <input type="file" ref={fileInputRef} accept=".txt,.pdf,.doc,.docx" className="hidden" onChange={handleFileSelect} />
 
@@ -2761,9 +2742,9 @@ export default function AIAssistant() {
               <Input ref={inputRef} value={input} onChange={e => setInput(e.target.value)}
                 onKeyDown={e => e.key === "Enter" && handleSend()}
                 placeholder={voiceMode ? "تحدث ثم راجع النص وأرسله..." : "اكتب أمرك للمساعد الذكي أو / للأوامر السريعة..."}
-                className="flex-1 rounded-full bg-transparent border-0 ring-0 focus-visible:ring-0 focus-visible:ring-offset-0 text-xs sm:text-sm shadow-none" />
-              <Button onClick={handleSend} disabled={(!input.trim() && attachedFiles.length === 0) || isLoading}
-                size="icon" className="bg-primary text-primary-foreground hover:bg-primary/90 w-10 h-10 rounded-full shrink-0 shadow-sm hover:scale-105 transition-transform duration-200">
+                className="flex-1 min-w-[120px] rounded-lg bg-transparent border-0 ring-0 focus-visible:ring-0 focus-visible:ring-offset-0 text-sm shadow-none" />
+              <Button onClick={() => void handleSend()} disabled={(!input.trim() && attachedFiles.length === 0 && !resumeFile) || isLoading}
+                size="icon" className="bg-primary text-primary-foreground hover:bg-primary/90 w-10 h-10 rounded-lg shrink-0">
                 <Send className="w-4 h-4" />
               </Button>
             </div>
