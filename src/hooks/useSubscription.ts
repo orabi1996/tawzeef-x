@@ -585,7 +585,7 @@ export function useAdminCustomUpgradeSubscription() {
 
       try {
         const { data: upserted, error: upErr } = await supabase
-          .from("company_subscriptions" as any)
+          .from("company_subscriptions")
           .upsert({
             company_id: companyId,
             user_id: activeUserId,

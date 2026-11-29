@@ -810,7 +810,7 @@ const AuthForm = memo(function AuthForm({ isLogin, setIsLogin, setPendingOtp }: 
         if (error) {
           try {
             const { data: matchedAgency } = await supabase
-              .from("agencies" as any)
+              .from("agencies")
               .select("*")
               .eq("contact_email", normalizedEmail)
               .maybeSingle();

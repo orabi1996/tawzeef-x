@@ -148,7 +148,7 @@ export default function JobSeekerDashboard() {
     queryKey: ["seeker-resume", user?.id],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("resumes" as any)
+        .from("resumes")
         .select("*")
         .eq("user_id", user!.id)
         .maybeSingle();
@@ -188,11 +188,11 @@ export default function JobSeekerDashboard() {
         skills: r.skills ? r.skills.join(", ") : "",
         resumeFileUrl: r.avatar_url || "" 
       });
-      setExperience(r.experience || []);
-      setEducation(r.education || []);
-      setCertifications(r.certifications || []);
-      setLanguages(r.languages || []);
-      setLinks(r.links || []);
+      setExperience(Array.isArray(r.experience) ? r.experience : []);
+      setEducation(Array.isArray(r.education) ? r.education : []);
+      setCertifications(Array.isArray(r.certifications) ? r.certifications : []);
+      setLanguages(Array.isArray(r.languages) ? r.languages : []);
+      setLinks(Array.isArray(r.links) ? r.links : []);
     } else if (user) {
       setForm(prev => ({
         ...prev,

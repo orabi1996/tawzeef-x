@@ -1663,9 +1663,9 @@ function CompanyMembersSection({ companyId, memberRole, isAdmin }: { companyId: 
     setInviting(true);
     try {
       await createInvite.mutateAsync({
-        company_id: companyId,
+        companyId: companyId,
         email: inviteEmail.trim(),
-        member_role: inviteRole
+        role: inviteRole
       });
       setInviteEmail("");
       refetchInvites();

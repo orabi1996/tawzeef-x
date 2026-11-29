@@ -89,7 +89,7 @@ export function useAllUserRoles() {
     staleTime: 5 * 60 * 1000,
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("user_roles" as any)
+        .from("user_roles")
         .select("*");
       if (error) throw error;
       return (data || []) as UserRoleRecord[];
@@ -158,7 +158,7 @@ export function useInvitations() {
     queryKey: ["invitations"],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("invitations" as any)
+        .from("invitations")
         .select("*")
         .order("created_at", { ascending: false });
       if (error) throw error;
@@ -196,7 +196,7 @@ export function useActivityLog() {
     queryKey: ["activity-log"],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("activity_log" as any)
+        .from("activity_log")
         .select("*")
         .order("created_at", { ascending: false })
         .limit(50);
@@ -246,7 +246,7 @@ export function useCustomRoles() {
     queryKey: ["custom-roles"],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("custom_roles" as any)
+        .from("custom_roles")
         .select("*")
         .order("created_at", { ascending: false });
       if (error) {

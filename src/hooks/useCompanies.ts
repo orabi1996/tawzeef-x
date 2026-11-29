@@ -43,6 +43,7 @@ export interface Company {
   country: string | null;
   city: string | null;
   address?: string | null;
+  notes?: string | null;
   owner_user_id: string | null;
   manager_user_id?: string | null;
   manager_profile?: {
@@ -131,7 +132,7 @@ export function parseCompanyRow(c: Record<string, any>): Company {
     : c.notes;
 
   return {
-    ...c,
+    ...(c as Company),
     notes: cleanNotes,
     parent_company_id: c.parent_company_id || meta.parent_company_id || null,
     manager_user_id: c.manager_user_id || meta.manager_user_id || null,
@@ -150,7 +151,7 @@ export function useAllCompanies() {
     gcTime: 15 * 60 * 1000,
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("companies" as any)
+        .from("companies")
         .select("*")
         .order("created_at", { ascending: false });
       if (error) throw error;
@@ -167,7 +168,7 @@ export function useCompany(id: string | undefined) {
     queryFn: async () => {
       if (!isValidId) return null;
       const { data, error } = await supabase
-        .from("companies" as any)
+        .from("companies")
         .select("*")
         .eq("id", id!)
         .maybeSingle();
@@ -187,11 +188,11 @@ export function useMyCompanies() {
     gcTime: 15 * 60 * 1000,
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("company_members" as any)
+        .from("company_members")
         .select("member_role, company:company_id(*)")
         .eq("user_id", user!.id);
       if (error) throw error;
-      return (data as CompanyMemberRow[]).map((r) => ({
+      return (data || []).map((r) => ({
         ...parseCompanyRow(r.company as any),
         member_role: r.member_role,
       })) as (Company & { member_role: string })[];
@@ -208,13 +209,13 @@ export function useCompanyMembers(companyId: string | undefined) {
     queryFn: async () => {
       if (!isValidCompanyId) return [];
       const { data, error } = await supabase
-        .from("company_members" as any)
+        .from("company_members")
         .select("*")
         .eq("company_id", companyId!);
       if (error) throw error;
       if (!data || data.length === 0) return [];
 
-      const userIds = Array.from(new Set(data.map((m: CompanyMemberRow) => m.user_id)));
+      const userIds = Array.from(new Set(data.map((m) => m.user_id)));
       const { data: profiles } = await supabase
         .from("profiles")
         .select("user_id, full_name, job_title, avatar_url")
@@ -243,7 +244,7 @@ export function useMyCompanyRole(companyId: string | null | undefined) {
       if (!isValidCompanyId || !user?.id) return null;
       try {
         const { data, error } = await supabase
-          .from("company_members" as any)
+          .from("company_members")
           .select("member_role")
           .eq("company_id", companyId!)
           .eq("user_id", user.id)
@@ -252,7 +253,7 @@ export function useMyCompanyRole(companyId: string | null | undefined) {
           console.warn("useMyCompanyRole query error:", error);
           return null;
         }
-        return ((data as CompanyMemberRow)?.member_role as "owner" | "hr" | "viewer" | undefined) || null;
+        return (data?.member_role as "owner" | "hr" | "viewer" | undefined) || null;
       } catch {
         return null;
       }
@@ -265,7 +266,7 @@ export function useAddCompanyMember() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ companyId, userId, role }: { companyId: string; userId: string; role: "owner" | "hr" | "viewer" | "admin" }) => {
-      const { error } = await supabase.from("company_members" as any).insert({
+      const { error } = await supabase.from("company_members").insert({
         company_id: companyId,
         user_id: userId,
         member_role: role,
@@ -320,7 +321,7 @@ export function useCreateCompany() {
     mutationFn: async (input: Partial<Company>) => {
       const payload = prepareCompanyPayload(input);
       const { data, error } = await supabase
-        .from("companies" as any)
+        .from("companies")
         .insert(payload as any)
         .select()
         .single();
@@ -372,7 +373,7 @@ export function useUpdateCompany() {
   return useMutation({
     mutationFn: async ({ id, ...input }: Partial<Company> & { id: string }) => {
       const { data: existing } = await supabase
-        .from("companies" as any)
+        .from("companies")
         .select("notes")
         .eq("id", id)
         .maybeSingle();
@@ -538,7 +539,7 @@ export function useCompanyBranches(parentId: string | undefined) {
 
       // Server-side filter on the actual parent_company_id column (fast, indexed)
       const { data, error } = await supabase
-        .from("companies" as any)
+        .from("companies")
         .select("*")
         .eq("parent_company_id", parentId!)
         .order("created_at", { ascending: false });
@@ -587,7 +588,7 @@ export function useCreateCompanyBranch() {
 
       // 1) Insert branch company
       const { data: comp, error: compErr } = await supabase
-        .from("companies" as any)
+        .from("companies")
         .insert(payload as any)
         .select()
         .single();
@@ -598,7 +599,7 @@ export function useCreateCompanyBranch() {
 
       if (user) {
         await supabase
-          .from("company_members" as any)
+          .from("company_members")
           .insert({
             company_id: comp.id,
             user_id: user.id,
@@ -609,7 +610,7 @@ export function useCreateCompanyBranch() {
       // 3) Add assigned branch manager to company_members if specified and not user
       if (input.manager_user_id && input.manager_user_id !== user?.id) {
         await supabase
-          .from("company_members" as any)
+          .from("company_members")
           .insert({
             company_id: comp.id,
             user_id: input.manager_user_id,
