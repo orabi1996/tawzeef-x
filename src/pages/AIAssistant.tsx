@@ -1216,6 +1216,8 @@ export default function AIAssistant() {
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const sendingRef = useRef(false);
+  const chatAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => chatAbort.current?.abort(), []);
   const [requestError, setRequestError] = useState<string | null>(null);
   // Voice mode is opt-in; use only on-device synthesis to avoid new TTS charges
   // or forwarding recruitment data to an additional speech provider.
@@ -1615,9 +1617,9 @@ export default function AIAssistant() {
 
         if (line.endsWith("\r")) line = line.slice(0, -1);
         if (line.startsWith(":") || line.trim() === "") continue;
-        if (!line.startsWith("data: ")) continue;
+        if (!line.startsWith("data:")) continue;
 
-        const jsonStr = line.slice(6).trim();
+        const jsonStr = line.slice(5).trim();
         if (jsonStr === "[DONE]") break;
 
         try {
@@ -1636,8 +1638,8 @@ export default function AIAssistant() {
             });
           }
         } catch {
-          textBuffer = line + "\n" + textBuffer;
-          break;
+          // A complete malformed SSE line must not block subsequent valid events.
+          continue;
         }
       }
     }
@@ -1681,7 +1683,10 @@ export default function AIAssistant() {
     const shouldSpeakReply = voiceModeRef.current;
     let spokenReply = "";
     let replyCompleted = false;
-
+    let timeout: number | undefined;
+    const controller = new AbortController();
+    chatAbort.current = controller;
+    try {
     if (attachedFiles.length > 0 || resumeFile) {
       toast({ title: "جاري قراءة الملفات المرفقة...", description: "الرجاء الانتظار حتى يستخرج المساعد النصوص تلقائياً." });
     }
@@ -1731,14 +1736,15 @@ export default function AIAssistant() {
 
     const allMessages = [...messages, userMsg].filter(m => m.role === "user" || m.role === "assistant");
 
-    try {
       const { data: { session } } = await supabase.auth.getSession();
+      if (controller.signal.aborted) throw new Error("تم إلغاء الطلب.");
       if (!session?.access_token) throw new Error("انتهت جلسة تسجيل الدخول. سجّل الدخول مرة أخرى.");
       const token = session.access_token;
 
+      timeout = window.setTimeout(() => controller.abort(), 60000);
       const resp = await fetch(CHAT_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        method: "POST", signal: controller.signal,
+        headers: { "Content-Type": "application/json", apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${token}` },
         body: JSON.stringify({
           messages: allMessages.map(m => ({ role: m.role, content: m.content })),
           ...(resumeText ? { resume_text: resumeText } : {}),
@@ -1843,13 +1849,15 @@ export default function AIAssistant() {
       });
     } catch (e) {
       console.error(e);
-      const msg = e instanceof Error ? e.message : "تعذر الاتصال بالوكيل";
+      const msg = controller.signal.aborted ? "توقف انتظار الرد. تحقق من سجل العمليات قبل إعادة أي أمر يغيّر البيانات." : e instanceof Error ? e.message : "تعذر الاتصال بالوكيل";
       setRequestError(msg === "Failed" || msg === "Failed to fetch" ? "تعذر الاتصال بخدمة Agent X. تحقق من الاتصال." : msg);
       setInput(prev => prev || submittedText);
       setMessages(prev => prev.map(m => m.isStreaming ? { ...m, isStreaming: false } : m));
       toast({ title: "تعذر إكمال الطلب", description: "راجع رسالة الخطأ في المحادثة قبل إعادة الإرسال.", variant: "destructive" });
     } finally {
       if (!replyCompleted && voiceSessionRef.current && replyVoiceEpoch === voiceEpoch.current) endVoiceSession();
+      if (timeout !== undefined) window.clearTimeout(timeout);
+      if (chatAbort.current === controller) chatAbort.current = null;
       sendingRef.current = false;
       setIsLoading(false);
     }
@@ -2740,6 +2748,7 @@ export default function AIAssistant() {
                 inputRef.current?.focus();
               }}
             />
+            <div className="max-w-4xl mx-auto mb-2 flex items-center justify-between gap-2 text-xs text-muted-foreground" role="status"><span>{isLoading ? "جاري معالجة الطلب…" : voiceSession ? (input.trim() ? "تم تحويل كلامك إلى نص — اضغط إرسال" : "الجلسة الصوتية نشطة") : "اكتب رسالتك أو استخدم الميكروفون"}</span>{isLoading && <Button type="button" size="sm" variant="outline" onClick={() => chatAbort.current?.abort()}>إيقاف الانتظار</Button>}</div>
             {voiceMode && <label className="max-w-4xl mx-auto mb-2 flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={cloudVoice} onChange={e => { cloudVoiceRef.current = e.target.checked; setCloudVoice(e.target.checked); endVoiceSession(); }} /><span>استخدم ElevenLabs للصوت (يرسل نص الرد للخدمة وقد يستهلك الرصيد الحالي)</span></label>}
             {voiceSession && (
               <div className="max-w-4xl mx-auto mb-2 flex items-center justify-between gap-2 rounded-lg border border-primary/30 px-3 py-2 text-xs" role="status">
@@ -2785,7 +2794,7 @@ export default function AIAssistant() {
                   voiceEpoch.current += 1;
                   stopVoiceReply();
                 }}
-                onTranscript={(text) => setInput(prev => (prev ? prev + " " : "") + text)}
+                onTranscript={(text) => { setInput(prev => (prev ? prev + " " : "") + text); inputRef.current?.focus(); }}
                 disabled={isLoading}
               />
 
@@ -2794,8 +2803,8 @@ export default function AIAssistant() {
                 placeholder={voiceMode ? "تحدث ثم راجع النص وأرسله..." : "اكتب أمرك للمساعد الذكي أو / للأوامر السريعة..."}
                 className="flex-1 min-w-[120px] rounded-lg bg-transparent border-0 ring-0 focus-visible:ring-0 focus-visible:ring-offset-0 text-sm shadow-none" />
               <Button onClick={() => void handleSend()} disabled={(!input.trim() && attachedFiles.length === 0 && !resumeFile) || isLoading}
-                size="icon" className="bg-primary text-primary-foreground hover:bg-primary/90 w-10 h-10 rounded-lg shrink-0">
-                <Send className="w-4 h-4" />
+                size="sm" className="bg-primary text-primary-foreground hover:bg-primary/90 h-10 rounded-lg shrink-0 gap-2" aria-label="إرسال الرسالة">
+                <Send className="w-4 h-4" /><span>إرسال</span>
               </Button>
             </div>
           </div>
