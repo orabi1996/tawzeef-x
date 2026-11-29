@@ -11,6 +11,9 @@ interface VoiceInputButtonProps {
   disabled?: boolean;
   autoStop?: boolean;
   onRecordingStart?: () => void;
+  autoStartRequest?: number;
+  cancelRequest?: number;
+  onSessionPaused?: () => void;
 }
 
 const SILENCE_MS = 1500;
@@ -20,6 +23,7 @@ const RMS_THRESHOLD = 0.018;
 
 export default function VoiceInputButton({
   onTranscript, language = "ara", disabled, autoStop = false, onRecordingStart,
+  autoStartRequest = 0, cancelRequest = 0, onSessionPaused,
 }: VoiceInputButtonProps) {
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
@@ -32,8 +36,11 @@ export default function VoiceInputButton({
   const interval = useRef<ReturnType<typeof setInterval> | null>(null);
   const limit = useRef<ReturnType<typeof setTimeout> | null>(null);
   const discard = useRef(false);
-  const latest = useRef({ onTranscript, language, onRecordingStart });
-  latest.current = { onTranscript, language, onRecordingStart };
+  const generation = useRef(0);
+  const consumedStart = useRef(0);
+  const consumedCancel = useRef(cancelRequest);
+  const latest = useRef({ onTranscript, language, onRecordingStart, onSessionPaused });
+  latest.current = { onTranscript, language, onRecordingStart, onSessionPaused };
 
   const release = () => {
     if (interval.current !== null) clearInterval(interval.current);
@@ -50,6 +57,7 @@ export default function VoiceInputButton({
     alive.current = true;
     return () => {
       alive.current = false;
+      generation.current += 1;
       discard.current = true;
       const current = recorder.current;
       if (current && current.state !== "inactive") {
@@ -69,7 +77,7 @@ export default function VoiceInputButton({
     if (alive.current) setIsRecording(false);
   };
 
-  const transcribe = async (blob: Blob, recordingLanguage: "ara" | "eng") => {
+  const transcribe = async (blob: Blob, recordingLanguage: "ara" | "eng", ticket: number) => {
     if (!alive.current) return;
     setIsTranscribing(true);
     try {
@@ -79,25 +87,32 @@ export default function VoiceInputButton({
       formData.append("language", recordingLanguage);
       const { data, error } = await supabase.functions.invoke("elevenlabs-transcribe", { body: formData });
       if (error) throw error;
-      if (!alive.current) return;
+      if (!alive.current || generation.current !== ticket) return;
       const text = typeof data?.text === "string" ? data.text.trim() : "";
       if (text) {
         latest.current.onTranscript(text);
         toast({ title: "تم تحويل الصوت إلى نص", description: "راجع النص ثم اضغط إرسال." });
       } else {
+        latest.current.onSessionPaused?.();
         toast({ title: "لم يتم اكتشاف كلام", variant: "destructive" });
       }
     } catch (e) {
-      if (alive.current) toast({ title: "فشل تحويل الصوت", description: e instanceof Error ? e.message : "حاول مرة أخرى", variant: "destructive" });
+      if (alive.current && generation.current === ticket) {
+        latest.current.onSessionPaused?.();
+        toast({ title: "فشل تحويل الصوت", description: e instanceof Error ? e.message : "حاول مرة أخرى", variant: "destructive" });
+      }
     } finally {
-      busy.current = false;
-      if (alive.current) setIsTranscribing(false);
+      if (generation.current === ticket) {
+        busy.current = false;
+        if (alive.current) setIsTranscribing(false);
+      }
     }
   };
 
   const startRecording = async () => {
     if (busy.current || disabled) return;
     busy.current = true;
+    const ticket = ++generation.current;
     discard.current = false;
     setIsStarting(true);
     const recordingLanguage = latest.current.language;
@@ -109,7 +124,7 @@ export default function VoiceInputButton({
       const media = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
-      if (!alive.current) { media.getTracks().forEach(t => t.stop()); busy.current = false; return; }
+      if (!alive.current || generation.current !== ticket) { media.getTracks().forEach(t => t.stop()); return; }
       stream.current = media;
       const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"]
         .find(type => MediaRecorder.isTypeSupported(type));
@@ -118,14 +133,16 @@ export default function VoiceInputButton({
       const chunks: Blob[] = [];
       current.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
       current.onstop = () => {
+        if (generation.current !== ticket) return;
         release();
         recorder.current = null;
         if (!alive.current) { busy.current = false; return; }
         setIsRecording(false);
         if (discard.current || !chunks.length) { busy.current = false; return; }
-        void transcribe(new Blob(chunks, { type: current.mimeType || chunks[0].type || "audio/webm" }), recordingLanguage);
+        void transcribe(new Blob(chunks, { type: current.mimeType || chunks[0].type || "audio/webm" }), recordingLanguage, ticket);
       };
       current.onerror = () => {
+        if (generation.current !== ticket) return;
         discard.current = true;
         current.onstop = null;
         if (current.state !== "inactive") current.stop();
@@ -134,6 +151,7 @@ export default function VoiceInputButton({
         busy.current = false;
         if (alive.current) {
           setIsRecording(false);
+          latest.current.onSessionPaused?.();
           toast({ title: "تعذر تسجيل الصوت", variant: "destructive" });
         }
       };
@@ -170,6 +188,7 @@ export default function VoiceInputButton({
               if (heardSpeech && now - lastSpeech >= SILENCE_MS) stopRecording();
               else if (!heardSpeech && now - started >= NO_SPEECH_MS) {
                 stopRecording(true);
+                latest.current.onSessionPaused?.();
                 toast({ title: "لم يتم اكتشاف كلام", description: "اضغط الميكروفون للمحاولة مرة أخرى." });
               }
             }
@@ -181,17 +200,45 @@ export default function VoiceInputButton({
         }
       }
     } catch (e) {
+      if (generation.current !== ticket) return;
       release();
       recorder.current = null;
       busy.current = false;
       if (alive.current) {
         setIsRecording(false);
+        latest.current.onSessionPaused?.();
         toast({ title: "تعذر الوصول للميكروفون", description: e instanceof Error ? e.message : "تحقق من إذن الميكروفون.", variant: "destructive" });
       }
     } finally {
-      if (alive.current) setIsStarting(false);
+      if (alive.current && generation.current === ticket) setIsStarting(false);
     }
   };
+
+  // Cancel invalidates pending permission requests and late transcription results.
+  useEffect(() => {
+    if (consumedCancel.current === cancelRequest) return;
+    consumedCancel.current = cancelRequest;
+    consumedStart.current = autoStartRequest;
+    generation.current += 1;
+    discard.current = true;
+    const current = recorder.current;
+    if (current && current.state !== "inactive") {
+      current.onstop = null;
+      current.stop();
+    }
+    recorder.current = null;
+    release();
+    busy.current = false;
+    setIsRecording(false);
+    setIsStarting(false);
+    setIsTranscribing(false);
+  }, [cancelRequest, autoStartRequest]);
+
+  useEffect(() => {
+    if (autoStartRequest <= consumedStart.current || disabled || busy.current) return;
+    consumedStart.current = autoStartRequest;
+    void startRecording();
+  }, [autoStartRequest, disabled, isStarting, isRecording, isTranscribing]);
 
   const label = isRecording ? "إيقاف التسجيل" : autoStop ? "تحدث — يتوقف التسجيل بعد السكوت" : "تسجيل صوتي";
   return (
