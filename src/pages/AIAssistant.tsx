@@ -1423,6 +1423,8 @@ export default function AIAssistant() {
   };
 
   const handleNewChat = () => {
+    voiceEpoch.current += 1;
+    stopVoiceReply();
     setMessages([]);
     setActiveConversationId(null);
     setSidebarOpen(false);
@@ -2681,13 +2683,19 @@ export default function AIAssistant() {
               </Button>
               {/* Voice input (STT) */}
               <VoiceInputButton
+                key={activeConversationId ?? "new-conversation"}
+                autoStop={voiceMode}
+                onRecordingStart={() => {
+                  voiceEpoch.current += 1;
+                  stopVoiceReply();
+                }}
                 onTranscript={(text) => setInput(prev => (prev ? prev + " " : "") + text)}
                 disabled={isLoading}
               />
 
               <Input ref={inputRef} value={input} onChange={e => setInput(e.target.value)}
                 onKeyDown={e => e.key === "Enter" && handleSend()}
-                placeholder="اكتب أمرك للمساعد الذكي أو / للأوامر السريعة..."
+                placeholder={voiceMode ? "تحدث ثم راجع النص وأرسله..." : "اكتب أمرك للمساعد الذكي أو / للأوامر السريعة..."}
                 className="flex-1 rounded-full bg-transparent border-0 ring-0 focus-visible:ring-0 focus-visible:ring-offset-0 text-xs sm:text-sm shadow-none" />
               <Button onClick={handleSend} disabled={(!input.trim() && attachedFiles.length === 0) || isLoading}
                 size="icon" className="bg-primary text-primary-foreground hover:bg-primary/90 w-10 h-10 rounded-full shrink-0 shadow-sm hover:scale-105 transition-transform duration-200">
